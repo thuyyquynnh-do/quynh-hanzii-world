@@ -6,21 +6,32 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#100b25">
   <meta name="description" content="QUYNH HANZII WORLD - Thế giới học tiếng Trung trực tuyến.">
+
   <title>QUYNH HANZII WORLD | Your World of Chinese Learning</title>
 
+  <!-- GOOGLE FONTS -->
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
+  <!-- WEBSITE CSS -->
   <link rel="stylesheet" href="style.css">
+
+  <!-- SUPABASE LIBRARY -->
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+  <!-- WEBSITE JAVASCRIPT -->
   <script src="app.js" defer></script>
 </head>
 
 <body>
+
   <div class="page-glow glow-one"></div>
   <div class="page-glow glow-two"></div>
 
+  <!-- HEADER -->
   <header class="site-header">
+
     <a href="#home" class="brand">
       <span class="brand-symbol">琼</span>
       <span class="brand-text">
@@ -30,7 +41,9 @@
     </a>
 
     <button class="menu-toggle" id="menuToggle" aria-label="Mở menu">
-      <span></span><span></span><span></span>
+      <span></span>
+      <span></span>
+      <span></span>
     </button>
 
     <nav class="main-nav" id="mainNav">
@@ -38,13 +51,21 @@
       <a href="#courses">Khóa học</a>
       <a href="#features">Trải nghiệm</a>
       <a href="#about">Giới thiệu</a>
-      <button class="nav-login" onclick="openModal()">Đăng nhập <span>↗</span></button>
+      <button class="nav-login" onclick="openModal()">
+        Đăng nhập <span>↗</span>
+      </button>
     </nav>
+
   </header>
 
+  <!-- MAIN CONTENT -->
   <main>
+
+    <!-- HERO -->
     <section class="hero" id="home">
+
       <div class="hero-content">
+
         <div class="eyebrow">
           <span class="eyebrow-dot"></span>
           YOUR JOURNEY STARTS HERE
@@ -62,20 +83,30 @@
         </p>
 
         <div class="hero-actions">
-          <a href="#courses" class="primary-button">Khám phá khóa học <span>→</span></a>
-          <button class="secondary-button" onclick="openModal()">Bắt đầu học ngay</button>
+          <a href="#courses" class="primary-button">
+            Khám phá khóa học <span>→</span>
+          </a>
+
+          <button class="secondary-button" onclick="openModal()">
+            Bắt đầu học ngay
+          </button>
         </div>
 
         <div class="hero-note">
-          <span>✦</span> Học tập linh hoạt · Tiến bộ mỗi ngày
+          <span>✦</span>
+          Học tập linh hoạt · Tiến bộ mỗi ngày
         </div>
+
       </div>
 
+      <!-- HERO ART -->
       <div class="hero-art">
+
         <div class="orbit orbit-one"></div>
         <div class="orbit orbit-two"></div>
 
         <div class="hero-glass-card">
+
           <div class="card-topline">
             <span>CHINESE DAILY</span>
             <span class="live-dot"></span>
@@ -86,49 +117,76 @@
           <div class="hero-meaning">HỌC TẬP</div>
 
           <div class="character-divider"></div>
-          <div class="hero-motto">Every word opens a new world.</div>
+
+          <div class="hero-motto">
+            Every word opens a new world.
+          </div>
 
           <div class="card-bottomline">
             <span>中文 · VIỆT</span>
             <span>✦ 01 / 06</span>
           </div>
+
         </div>
 
-        <div class="floating-chip chip-top">✦ HSK 1 – 6</div>
-        <div class="floating-chip chip-bottom">你好 · 你好世界</div>
+        <div class="floating-chip chip-top">
+          ✦ HSK 1 – 6
+        </div>
+
+        <div class="floating-chip chip-bottom">
+          你好 · 你好世界
+        </div>
+
         <div class="sparkle sparkle-one">✧</div>
         <div class="sparkle sparkle-two">✦</div>
         <div class="sparkle sparkle-three">✧</div>
+
       </div>
+
     </section>
 
+    <!-- STATISTICS -->
     <section class="stats-strip">
+
       <div class="stat-item">
         <strong>HSK 1–6</strong>
         <span>Lộ trình học tập</span>
       </div>
+
       <div class="stat-item">
         <strong>24/7</strong>
         <span>Học mọi lúc</span>
       </div>
+
       <div class="stat-item">
         <strong>Online</strong>
         <span>Học ở mọi nơi</span>
       </div>
+
       <div class="stat-item">
         <strong>∞</strong>
         <span>Khám phá tri thức</span>
       </div>
+
     </section>
 
+    <!-- COURSES -->
     <section class="section courses-section" id="courses">
+
       <div class="section-heading">
         <div class="eyebrow">LEARN AT YOUR OWN PACE</div>
-        <h2>Hành trình chinh phục <span>HSK</span></h2>
-        <p>Lựa chọn cấp độ phù hợp và bắt đầu hành trình tiếng Trung của bạn.</p>
+
+        <h2>
+          Hành trình chinh phục <span>HSK</span>
+        </h2>
+
+        <p>
+          Lựa chọn cấp độ phù hợp và bắt đầu hành trình tiếng Trung của bạn.
+        </p>
       </div>
 
       <div class="course-grid">
+
         <article class="course-card course-one">
           <span class="course-number">01</span>
           <div class="course-symbol">你好</div>
@@ -176,17 +234,26 @@
           <p>Hoàn thiện khả năng sử dụng tiếng Trung nâng cao.</p>
           <span class="course-tag">ADVANCED</span>
         </article>
+
       </div>
+
     </section>
 
+    <!-- FEATURES -->
     <section class="section features-section" id="features">
+
       <div class="section-heading">
         <div class="eyebrow">A BETTER WAY TO LEARN</div>
+
         <h2>Học tập không giới hạn</h2>
-        <p>Mọi công cụ cần thiết được kết nối trong một không gian duy nhất.</p>
+
+        <p>
+          Mọi công cụ cần thiết được kết nối trong một không gian duy nhất.
+        </p>
       </div>
 
       <div class="feature-grid">
+
         <article class="feature-card">
           <div class="feature-icon">✧</div>
           <h3>Bài học trực tuyến</h3>
@@ -210,76 +277,141 @@
           <h3>Theo dõi tiến độ</h3>
           <p>Quản lý kết quả và lịch sử học tập của bản thân.</p>
         </article>
+
       </div>
+
     </section>
 
+    <!-- ABOUT -->
     <section class="teacher-section" id="about">
+
       <div class="teacher-decoration">中文</div>
+
       <div class="teacher-content">
+
         <div class="eyebrow">WELCOME TO OUR WORLD</div>
-        <h2>Mỗi hành trình bắt đầu từ một chữ Hán.</h2>
+
+        <h2>
+          Mỗi hành trình bắt đầu từ một chữ Hán.
+        </h2>
+
         <p>
           QUYNH HANZII WORLD hướng đến xây dựng môi trường học tiếng Trung
           trực tuyến thân thiện, sinh động và có hệ thống, kết nối giáo viên
           với học sinh trên cùng một nền tảng.
         </p>
-        <button class="primary-button" onclick="openModal()">Tham gia ngay <span>→</span></button>
+
+        <button class="primary-button" onclick="openModal()">
+          Tham gia ngay <span>→</span>
+        </button>
+
       </div>
+
     </section>
 
+    <!-- FINAL CTA -->
     <section class="final-cta">
+
       <div class="eyebrow">YOUR CHINESE JOURNEY</div>
-      <h2>Sẵn sàng mở ra một thế giới mới?</h2>
-      <p>Hãy bắt đầu hành trình khám phá tiếng Trung ngay hôm nay.</p>
-      <button class="primary-button" onclick="openModal()">Khám phá ngay <span>→</span></button>
+
+      <h2>
+        Sẵn sàng mở ra một thế giới mới?
+      </h2>
+
+      <p>
+        Hãy bắt đầu hành trình khám phá tiếng Trung ngay hôm nay.
+      </p>
+
+      <button class="primary-button" onclick="openModal()">
+        Khám phá ngay <span>→</span>
+      </button>
+
     </section>
+
   </main>
 
+  <!-- FOOTER -->
   <footer class="site-footer">
+
     <a href="#home" class="brand footer-brand">
+
       <span class="brand-symbol">琼</span>
+
       <span class="brand-text">
         <strong>QUYNH HANZII WORLD</strong>
         <small>YOUR WORLD OF CHINESE LEARNING</small>
       </span>
+
     </a>
-    <p class="footer-copy">© <span id="currentYear"></span> QUYNH HANZII WORLD. All rights reserved.</p>
+
+    <p class="footer-copy">
+      © <span id="currentYear"></span>
+      QUYNH HANZII WORLD. All rights reserved.
+    </p>
+
   </footer>
 
   <!-- LOGIN MODAL -->
-  <div class="modal-overlay" id="loginModal" onclick="closeModalOutside(event)">
+  <div class="modal-overlay" id="loginModal"
+       onclick="closeModalOutside(event)">
+
     <div class="modal-box">
-      <button class="modal-close" onclick="closeModal()" aria-label="Đóng">×</button>
+
+      <button class="modal-close"
+              onclick="closeModal()"
+              aria-label="Đóng">
+        ×
+      </button>
 
       <div class="modal-brand">
+
         <span>琼</span>
+
         <h2>Welcome to Hanzii World</h2>
+
         <p>Chọn khu vực đăng nhập của bạn</p>
+
       </div>
 
       <div class="role-options">
+
         <button class="role-card" onclick="showStudentOptions()">
+
           <span class="role-icon">🎓</span>
+
           <span>
             <strong>Học sinh</strong>
             <small>Đăng ký hoặc đăng nhập</small>
           </span>
+
           <span class="role-arrow">→</span>
+
         </button>
 
         <button class="role-card" onclick="showTeacherLogin()">
+
           <span class="role-icon">✦</span>
+
           <span>
             <strong>Giáo viên</strong>
             <small>Khu vực dành riêng cho giáo viên</small>
           </span>
+
           <span class="role-arrow">→</span>
+
         </button>
+
       </div>
 
+      <!-- AUTHENTICATION FORMS -->
       <div id="authPanel"></div>
+
+      <!-- NOTIFICATION MESSAGE -->
       <p id="modalMessage" class="modal-message"></p>
+
     </div>
+
   </div>
+
 </body>
 </html>
