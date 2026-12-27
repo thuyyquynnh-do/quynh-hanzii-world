@@ -646,35 +646,138 @@ function showPendingStatus(status = "pending") {
    15. STUDENT DASHBOARD
 ========================================================= */
 
+// MỞ TRANG HỌC SINH SAU KHI ĐĂNG NHẬP
 async function openStudentDashboard(profile) {
-  if (!authPanel) return;
+  if (!profile || profile.role !== "student") {
+    throw new Error("Tài khoản không có quyền truy cập khu vực học sinh.");
+  }
 
-  closeModal();
+  currentProfile = profile;
 
-  authPanel.innerHTML = `
-    <div class="auth-form">
+  // Đóng cửa sổ đăng nhập
+  if (modal) {
+    modal.classList.remove("active");
+  }
 
-      <h3>
-        Xin chào, ${escapeHTML(profile.full_name || "Học sinh")}!
-      </h3>
+  // Ẩn giao diện trang giới thiệu
+  const publicElements = [
+    document.querySelector(".site-header"),
+    document.querySelector("body > main"),
+    document.querySelector(".site-footer")
+  ];
 
-      <p style="color:#c9bfd9;text-align:center;">
-        Chào mừng bạn đến với QUYNH HANZII WORLD.
-      </p>
+  publicElements.forEach(element => {
+    if (element) {
+      element.style.setProperty("display", "none", "important");
+    }
+  });
 
-      <p style="color:#7de4e8;text-align:center;">
-        Khu vực học sinh đang được xây dựng.
-      </p>
+  document.querySelectorAll(".page-glow").forEach(element => {
+    element.style.setProperty("display", "none", "important");
+  });
 
-      <button class="auth-submit"
-        onclick="handleLogout()">
-        Đăng xuất
-      </button>
+  // Không để bảng giáo viên xuất hiện cùng lúc
+  document.getElementById("adminDashboard")?.remove();
+
+  // Thêm CSS trang học sinh
+  addStudentDashboardStyles();
+
+  // Tạo vùng hiển thị trang học sinh
+  let dashboard = document.getElementById("studentDashboard");
+
+  if (!dashboard) {
+    dashboard = document.createElement("div");
+    dashboard.id = "studentDashboard";
+    document.body.appendChild(dashboard);
+  }
+
+  // Ép trang học sinh hiển thị trên cùng
+  dashboard.hidden = false;
+  dashboard.style.setProperty("display", "block", "important");
+  dashboard.style.setProperty("visibility", "visible", "important");
+  dashboard.style.setProperty("opacity", "1", "important");
+  dashboard.style.setProperty("position", "fixed", "important");
+  dashboard.style.setProperty("inset", "0", "important");
+  dashboard.style.setProperty("z-index", "2147483647", "important");
+  dashboard.style.setProperty("overflow-y", "auto", "important");
+
+  document.body.style.overflow = "hidden";
+
+  // Nội dung trang học sinh
+  dashboard.innerHTML = `
+    <div class="student-shell">
+
+      <header class="student-topbar">
+        <div class="student-brand">
+          <div class="student-brand-mark">琼</div>
+          <div>
+            <strong>QUYNH HANZII WORLD</strong>
+            <small>STUDENT LEARNING SPACE</small>
+          </div>
+        </div>
+
+        <div class="student-top-actions">
+          <button onclick="loadStudentDashboard()">
+            ↻ Làm mới
+          </button>
+
+          <button onclick="handleLogout()">
+            Đăng xuất ↗
+          </button>
+        </div>
+      </header>
+
+      <section class="student-welcome">
+        <div class="student-eyebrow">
+          WELCOME TO YOUR LEARNING SPACE
+        </div>
+
+        <h1>
+          Xin chào, ${escapeHTML(profile.full_name || "Học sinh")} ✨
+        </h1>
+
+        <p>
+          Chào mừng bạn đến với không gian học tập tiếng Trung
+          của QUYNH HANZII WORLD.
+          Dưới đây là các lớp học và lịch học của bạn.
+        </p>
+      </section>
+
+      <section class="student-summary">
+
+        <div class="student-stat">
+          <span>Lớp học của tôi</span>
+          <strong id="studentClassCount">...</strong>
+        </div>
+
+        <div class="student-stat">
+          <span>Khóa học</span>
+          <strong id="studentCourseCount">...</strong>
+        </div>
+
+        <div class="student-stat">
+          <span>Buổi học đã lên lịch</span>
+          <strong id="studentScheduleCount">...</strong>
+        </div>
+
+      </section>
+
+      <section class="student-section">
+        <h2>📚 Khóa học và lớp học của tôi</h2>
+
+        <p class="student-muted">
+          Bạn chỉ nhìn thấy những lớp mà giáo viên đã thêm
+          tài khoản của bạn vào.
+        </p>
+
+        <div id="studentDashboardContent"></div>
+      </section>
 
     </div>
   `;
 
-  showMessage("");
+  // Tải dữ liệu học sinh
+  await loadStudentDashboard(profile);
 }
 
 
