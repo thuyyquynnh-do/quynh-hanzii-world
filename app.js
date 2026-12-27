@@ -1892,3 +1892,274 @@ window.showScheduleForm = showScheduleForm;
 window.toggleScheduleType = toggleScheduleType;
 window.saveSchedule = saveSchedule;
 window.deleteSchedule = deleteSchedule;
+/* =========================================================
+   39. CLASS STUDENT ENROLLMENT
+   QUẢN LÝ HỌC SINH TRONG TỪNG LỚP
+========================================================= */
+
+// 1. HIỂN THỊ LỚP HỌC VÀ NÚT QUẢN LÝ HỌC SINH
+renderClassCards = function () {
+  if (!allClasses.length) {
+    return `<div class="admin-empty">Chưa có lớp học nào. Hãy tạo lớp đầu tiên.</div>`;
+  }
+
+  return allClasses.map(classItem => {
+    const course = allCourses.find(item => item.id === classItem.course_id);
+    const schedules = allSchedules.filter(item => item.class_id === classItem.id);
+
+    return `
+      <div class="admin-data-card">
+        <h4>${escapeHTML(classItem.name)}</h4>
+
+        <p><strong>Khóa học:</strong>
+          ${escapeHTML(course?.name || "Chưa gắn khóa học")}
+        </p>
+
+        <p>${escapeHTML(classItem.description || "Chưa có mô tả.")}</p>
+
+        <div class="admin-schedule-item">
+          <strong>Lịch học (${schedules.length})</strong>
+
+          ${schedules.length
+            ? schedules.map(schedule => `
+              <div style="padding-top:9px;border-top:1px solid #45345f;margin-top:8px;">
+                ${formatSchedule(schedule)}
+                <br>
+                <button class="admin-danger"
+                  onclick="deleteSchedule('${schedule.id}')">
+                  Xóa lịch
+                </button>
+              </div>
+            `).join("")
+            : `<p>Chưa có lịch học.</p>`
+          }
+        </div>
+
+        <button class="admin-primary"
+          onclick="showScheduleForm('${classItem.id}')">
+          ＋ Thêm lịch học
+        </button>
+
+        <button class="admin-primary"
+          onclick="showClassStudents('${classItem.id}')">
+          ♙ Quản lý học sinh
+        </button>
+
+        <button class="admin-secondary"
+          onclick="editClass('${classItem.id}')">
+          Sửa lớp
+        </button>
+
+        <button class="admin-danger"
+          onclick="deleteClass('${classItem.id}')">
+          Xóa lớp
+        </button>
+
+        <div id="scheduleForm-${classItem.id}"></div>
+        <div id="classStudents-${classItem.id}"></div>
+      </div>
+    `;
+  }).join("");
+};
+
+
+// 2. HIỂN THỊ DANH SÁCH HỌC SINH TRONG LỚP
+async function showClassStudents(classId) {
+  const holder = document.getElementById(`classStudents-${classId}`);
+  if (!holder) return;
+
+  holder.innerHTML = `
+    <div class="admin-schedule-item">
+      <p>Đang tải danh sách học sinh...</p>
+    </div>
+  `;
+
+  try {
+    const [studentsResult, membersResult] = await Promise.all([
+      supabaseClient
+        .from("profiles")
+        .select("id, full_name, email")
+        .eq("role", "student")
+        .eq("approval_status", "approved")
+        .order("full_name"),
+
+      supabaseClient
+        .from("class_students")
+        .select("id, student_id, joined_at")
+        .eq("class_id", classId)
+        .order("joined_at", { ascending: false })
+    ]);
+
+    if (studentsResult.error) throw studentsResult.error;
+    if (membersResult.error) throw membersResult.error;
+
+    const students = studentsResult.data || [];
+    const members = membersResult.data || [];
+
+    const enrolledIds = members.map(member => member.student_id);
+
+    const availableStudents = students.filter(
+      student => !enrolledIds.includes(student.id)
+    );
+
+    holder.innerHTML = `
+      <div class="admin-schedule-item">
+
+        <h4>♙ Quản lý học sinh trong lớp</h4>
+
+        <p class="admin-muted">
+          Hiện có ${members.length} học sinh trong lớp này.
+        </p>
+
+        <div class="admin-field">
+          <label>Chọn học sinh đã được duyệt</label>
+
+          <select class="admin-select" id="student-select-${classId}">
+            <option value="">-- Chọn học sinh --</option>
+
+            ${availableStudents.map(student => `
+              <option value="${student.id}">
+                ${escapeHTML(student.full_name || "Chưa có tên")}
+                — ${escapeHTML(student.email || "")}
+              </option>
+            `).join("")}
+          </select>
+        </div>
+
+        <button class="admin-primary"
+          onclick="addStudentToClass('${classId}')">
+          ＋ Thêm học sinh vào lớp
+        </button>
+
+        <hr style="border-color:#45345f;margin:16px 0;">
+
+        <h4>Danh sách thành viên</h4>
+
+        ${members.length
+          ? members.map(member => {
+              const student = students.find(
+                item => item.id === member.student_id
+              );
+
+              return `
+                <div class="admin-schedule-item">
+                  <strong>
+                    ${escapeHTML(student?.full_name || "Học sinh")}
+                  </strong>
+
+                  <p>${escapeHTML(student?.email || "Không có email")}</p>
+
+                  <p class="admin-help">
+                    Ngày tham gia: ${formatDate(member.joined_at)}
+                  </p>
+
+                  <button class="admin-danger"
+                    onclick="removeStudentFromClass('${classId}','${member.student_id}')">
+                    Xóa khỏi lớp
+                  </button>
+                </div>
+              `;
+            }).join("")
+          : `<p class="admin-empty">Lớp chưa có học sinh nào.</p>`
+        }
+
+        <button class="admin-secondary"
+          onclick="showClassStudents('${classId}')">
+          ↻ Làm mới danh sách
+        </button>
+
+      </div>
+    `;
+
+  } catch (error) {
+    holder.innerHTML = `
+      <div class="admin-schedule-item">
+        <p>Không thể tải danh sách học sinh.</p>
+
+        <p class="admin-help">
+          ${escapeHTML(getFriendlyError(error))}
+        </p>
+
+        <button class="admin-secondary"
+          onclick="showClassStudents('${classId}')">
+          Thử lại
+        </button>
+      </div>
+    `;
+  }
+}
+
+
+// 3. THÊM HỌC SINH VÀO LỚP
+async function addStudentToClass(classId) {
+  const select = document.getElementById(`student-select-${classId}`);
+  const studentId = select?.value;
+
+  if (!studentId) {
+    alert("Vui lòng chọn học sinh.");
+    return;
+  }
+
+  try {
+    const { data: existing, error: checkError } = await supabaseClient
+      .from("class_students")
+      .select("id")
+      .eq("class_id", classId)
+      .eq("student_id", studentId)
+      .maybeSingle();
+
+    if (checkError) throw checkError;
+
+    if (existing) {
+      alert("Học sinh này đã có trong lớp.");
+      return;
+    }
+
+    const { error } = await supabaseClient
+      .from("class_students")
+      .insert({
+        class_id: classId,
+        student_id: studentId
+      });
+
+    if (error) throw error;
+
+    alert("Đã thêm học sinh vào lớp thành công.");
+
+    await showClassStudents(classId);
+
+  } catch (error) {
+    alert("Không thể thêm học sinh: " + getFriendlyError(error));
+  }
+}
+
+
+// 4. XÓA HỌC SINH KHỎI LỚP
+async function removeStudentFromClass(classId, studentId) {
+  if (!confirm("Bạn có chắc muốn xóa học sinh này khỏi lớp?")) {
+    return;
+  }
+
+  try {
+    const { error } = await supabaseClient
+      .from("class_students")
+      .delete()
+      .eq("class_id", classId)
+      .eq("student_id", studentId);
+
+    if (error) throw error;
+
+    alert("Đã xóa học sinh khỏi lớp.");
+
+    await showClassStudents(classId);
+
+  } catch (error) {
+    alert("Không thể xóa học sinh: " + getFriendlyError(error));
+  }
+}
+
+
+// 5. ĐƯA CÁC HÀM RA WINDOW ĐỂ NÚT GIAO DIỆN SỬ DỤNG
+window.showClassStudents = showClassStudents;
+window.addStudentToClass = addStudentToClass;
+window.removeStudentFromClass = removeStudentFromClass;
