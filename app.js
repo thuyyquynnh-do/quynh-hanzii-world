@@ -1,3 +1,4 @@
+
 /* =========================================================
    QUYNH HANZII WORLD
    APP.JS
@@ -660,7 +661,6 @@ async function checkExistingSession() {
   }
 }
 
-
 /* =========================================================
    9. DASHBOARD BASE
 ========================================================= */
@@ -1306,7 +1306,6 @@ function statusBadge(status) {
   `;
 }
 
-
 /* =========================================================
    17. STUDENT MANAGEMENT
 ========================================================= */
@@ -1355,7 +1354,9 @@ function renderStudentsPage() {
 
 function renderStudentsTable(students) {
   if (!students.length) {
-    return `<div class="app-empty">Không tìm thấy học viên.</div>`;
+    return `
+      <div class="app-empty">Không tìm thấy học viên.</div>
+    `;
   }
 
   return `
@@ -1504,7 +1505,9 @@ function renderCoursesPage() {
 
 function renderCoursesTable(courses) {
   if (!courses.length) {
-    return `<div class="app-empty">Chưa có khóa học. Hãy tạo khóa học đầu tiên.</div>`;
+    return `
+      <div class="app-empty">Chưa có khóa học. Hãy tạo khóa học đầu tiên.</div>
+    `;
   }
 
   return `
@@ -1698,7 +1701,9 @@ function renderClassesPage() {
 
 function renderClassesTable(classes) {
   if (!classes.length) {
-    return `<div class="app-empty">Chưa có lớp học nào.</div>`;
+    return `
+      <div class="app-empty">Chưa có lớp học nào.</div>
+    `;
   }
 
   return `
@@ -2055,7 +2060,9 @@ function renderSchedulesPage() {
 
 function renderSchedulesTable(schedules) {
   if (!schedules.length) {
-    return `<div class="app-empty">Chưa có lịch học nào.</div>`;
+    return `
+      <div class="app-empty">Chưa có lịch học nào.</div>
+    `;
   }
 
   return `
@@ -2357,25 +2364,9 @@ function renderStudentSchedulesPage() {
   `;
 }
 
-
 /* =========================================================
    24. WEBSITE CONTENT MANAGEMENT
 ========================================================= */
-
-/*
-  Khu vực này dành riêng cho tài khoản ADMIN.
-
-  Dữ liệu được lưu trong bảng:
-  public.website_content
-
-  Các section_key đã tạo:
-  homepage_hero
-  teacher_profile
-  homepage_about
-  homepage_achievements
-  homepage_contact
-  homepage_courses
-*/
 
 const WEBSITE_SECTION_LABELS = {
   homepage_hero: "Trang chủ - Banner giới thiệu",
@@ -2410,18 +2401,18 @@ function renderWebsiteManagementPage() {
     `;
   }
 
-  const sections = Object.keys(WEBSITE_SECTION_LABELS);
-
   return `
     <div class="app-panel" style="margin-bottom:20px">
 
       <div style="display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap">
+
         <div>
           <h2>✧ Quản lý nội dung website</h2>
 
           <p style="color:#b6accd;font-size:12px;line-height:1.8;margin-top:8px">
-            Chỉnh sửa nội dung giới thiệu, hồ sơ giáo viên,
-            khóa học và thông tin liên hệ của QUYNH HANZII WORLD.
+            Quản lý hồ sơ giáo viên, nội dung trang chủ,
+            thành tựu, khóa học và thông tin liên hệ
+            của QUYNH HANZII WORLD.
           </p>
         </div>
 
@@ -2432,19 +2423,20 @@ function renderWebsiteManagementPage() {
         >
           ↻ Làm mới
         </button>
+
       </div>
 
       <div class="app-notice" style="margin-top:18px">
-        Nội dung ở trạng thái nháp sẽ chưa được công khai.
-        Chỉ những mục được bật công khai mới được phép hiển thị
-        trên website sau khi hoàn thành phần kết nối trang chủ.
+        Nội dung bản nháp chưa được công khai.
+        Hãy kiểm tra thông tin trước khi bật trạng thái công khai.
       </div>
 
     </div>
 
     <div class="app-content-grid">
 
-      ${sections.map(sectionKey => {
+      ${Object.keys(WEBSITE_SECTION_LABELS).map(sectionKey => {
+
         const item = allWebsiteContent.find(
           content => content.section_key === sectionKey
         );
@@ -2473,6 +2465,7 @@ function renderWebsiteManagementPage() {
             <div style="margin-top:16px">
 
               <p style="font-size:12px;color:#d9d1eb;line-height:1.9">
+
                 <strong>Tiêu đề:</strong>
                 ${escapeHTML(item?.title || "Chưa nhập")}<br>
 
@@ -2481,15 +2474,17 @@ function renderWebsiteManagementPage() {
 
                 <strong>Nội dung:</strong>
                 ${escapeHTML(item?.content || "Chưa nhập")}
+
               </p>
 
               ${
-                item?.image_url
+                item?.image_url && safeUrl(item.image_url)
                   ? `
                     <div style="margin-top:12px">
                       <img
-                        src="${escapeHTML(safeUrl(item.image_url))}"
+                        src="${escapeHTML(item.image_url)}"
                         alt=""
+                        loading="lazy"
                         style="width:100%;max-height:150px;object-fit:cover;border-radius:12px"
                       >
                     </div>
@@ -2527,6 +2522,7 @@ function renderWebsiteManagementPage() {
 
           </div>
         `;
+
       }).join("")}
 
     </div>
@@ -2546,6 +2542,64 @@ async function refreshWebsiteContent() {
     alert(friendlyError(error));
   }
 }
+
+
+/* =========================================================
+   WEBSITE CONTENT HELPERS
+========================================================= */
+
+function websiteArrayToText(value) {
+  if (!Array.isArray(value)) return "";
+
+  return value.map(item => {
+    if (typeof item === "string") return item;
+
+    if (item && typeof item === "object") {
+      return item.url || item.title || "";
+    }
+
+    return "";
+  }).filter(Boolean).join("\n");
+}
+
+function websiteTextToArray(value) {
+  return String(value || "")
+    .split("\n")
+    .map(item => item.trim())
+    .filter(Boolean);
+}
+
+function websiteGalleryToText(value) {
+  if (!Array.isArray(value)) return "";
+
+  return value.map(item => {
+    if (typeof item === "string") return item;
+    return item?.url || "";
+  }).filter(Boolean).join("\n");
+}
+
+function websiteParseGallery(value) {
+  return websiteTextToArray(value).map(url => ({
+    url,
+    alt: "Ảnh hồ sơ giáo viên"
+  }));
+}
+
+function websiteValidateUrls(urls, fieldName) {
+  for (const url of urls) {
+    if (url && !safeUrl(url)) {
+      alert(`${fieldName} chứa đường dẫn không hợp lệ: ${url}`);
+      return false;
+    }
+  }
+
+  return true;
+}
+
+
+/* =========================================================
+   WEBSITE CONTENT EDITOR
+========================================================= */
 
 function editWebsiteContent(sectionKey) {
   if (!isAdmin()) {
@@ -2571,6 +2625,202 @@ function editWebsiteContent(sectionKey) {
   }
 
   const extraData = item.extra_data || {};
+
+  if (sectionKey === "teacher_profile") {
+    editTeacherProfileContent(item, extraData);
+    return;
+  }
+
+  editGeneralWebsiteContent(item, extraData);
+}
+
+
+/* =========================================================
+   TEACHER PROFILE EDITOR
+========================================================= */
+
+function editTeacherProfileContent(item, extraData) {
+  showAppModal(
+    "Chỉnh sửa hồ sơ giáo viên",
+    `
+      <form id="websiteContentForm" class="app-form-grid">
+
+        <div class="app-form-field full">
+          <label>Họ và tên giáo viên</label>
+
+          <input
+            class="app-input"
+            name="title"
+            value="${escapeHTML(item.title || "")}"
+            placeholder="Ví dụ: Đỗ Thị Thúy Quỳnh"
+            required
+          >
+        </div>
+
+        <div class="app-form-field full">
+          <label>Tên tiếng Trung</label>
+
+          <input
+            class="app-input"
+            name="subtitle"
+            value="${escapeHTML(item.subtitle || "")}"
+            placeholder="输入中文姓名"
+          >
+        </div>
+
+        <div class="app-form-field full">
+          <label>Giới thiệu bản thân</label>
+
+          <textarea
+            class="app-textarea"
+            name="content"
+            rows="5"
+            placeholder="Nhập phần giới thiệu giáo viên..."
+          >${escapeHTML(item.content || "")}</textarea>
+        </div>
+
+        <div class="app-form-field full">
+          <label>Ảnh đại diện giáo viên (URL)</label>
+
+          <input
+            class="app-input"
+            name="avatar_url"
+            type="url"
+            value="${escapeHTML(extraData.avatar_url || "")}"
+            placeholder="https://..."
+          >
+        </div>
+
+        <div class="app-form-field full">
+          <label>Ảnh hồ sơ dự phòng (URL)</label>
+
+          <input
+            class="app-input"
+            name="image_url"
+            type="url"
+            value="${escapeHTML(item.image_url || "")}"
+            placeholder="https://..."
+          >
+        </div>
+
+        <div class="app-form-field full">
+          <label>Chuyên môn giảng dạy</label>
+
+          <input
+            class="app-input"
+            name="specialization"
+            value="${escapeHTML(extraData.specialization || "")}"
+            placeholder="Ví dụ: Tiếng Trung HSK 1–6"
+          >
+        </div>
+
+        <div class="app-form-field full">
+          <label>Trình độ học vấn / Bằng cấp</label>
+
+          <input
+            class="app-input"
+            name="degree"
+            value="${escapeHTML(extraData.degree || "")}"
+            placeholder="Nhập trình độ học vấn"
+          >
+        </div>
+
+        <div class="app-form-field full">
+          <label>Quá trình học tập</label>
+
+          <textarea
+            class="app-textarea"
+            name="education"
+            rows="4"
+            placeholder="Mỗi dòng là một nội dung riêng..."
+          >${escapeHTML(websiteArrayToText(extraData.education))}</textarea>
+
+          <small style="color:#b6accd">
+            Mỗi dòng là một giai đoạn học tập.
+          </small>
+        </div>
+
+        <div class="app-form-field full">
+          <label>Chứng chỉ</label>
+
+          <textarea
+            class="app-textarea"
+            name="certificates"
+            rows="4"
+            placeholder="Mỗi dòng là một chứng chỉ..."
+          >${escapeHTML(websiteArrayToText(extraData.certificates))}</textarea>
+        </div>
+
+        <div class="app-form-field full">
+          <label>Kinh nghiệm giảng dạy</label>
+
+          <textarea
+            class="app-textarea"
+            name="experience"
+            rows="4"
+            placeholder="Mỗi dòng là một kinh nghiệm..."
+          >${escapeHTML(websiteArrayToText(extraData.experience))}</textarea>
+        </div>
+
+        <div class="app-form-field full">
+          <label>Thành tích và giải thưởng</label>
+
+          <textarea
+            class="app-textarea"
+            name="achievements"
+            rows="4"
+            placeholder="Mỗi dòng là một thành tích..."
+          >${escapeHTML(websiteArrayToText(extraData.achievements))}</textarea>
+        </div>
+
+        <div class="app-form-field full">
+          <label>Thư viện ảnh (URL)</label>
+
+          <textarea
+            class="app-textarea"
+            name="gallery"
+            rows="5"
+            placeholder="Mỗi dòng nhập một đường dẫn ảnh HTTPS..."
+          >${escapeHTML(websiteGalleryToText(extraData.gallery))}</textarea>
+
+          <small style="color:#b6accd">
+            Mỗi dòng tương ứng với một ảnh.
+            Hiện tại sử dụng đường dẫn ảnh trực tuyến.
+          </small>
+        </div>
+
+        <div class="app-form-field full">
+          <label style="display:flex;align-items:center;gap:10px">
+            <input
+              type="checkbox"
+              name="is_published"
+              ${item.is_published ? "checked" : ""}
+            >
+            Công khai hồ sơ giáo viên
+          </label>
+        </div>
+
+        <div class="app-form-field full">
+          <button class="app-btn primary" type="submit">
+            Lưu hồ sơ giáo viên
+          </button>
+        </div>
+
+      </form>
+    `,
+    async () => {
+      await saveWebsiteContent("teacher_profile");
+    }
+  );
+}
+
+
+/* =========================================================
+   GENERAL WEBSITE CONTENT EDITOR
+========================================================= */
+
+function editGeneralWebsiteContent(item, extraData) {
+  const sectionKey = item.section_key;
 
   showAppModal(
     "Chỉnh sửa: " + WEBSITE_SECTION_LABELS[sectionKey],
@@ -2620,11 +2870,6 @@ function editWebsiteContent(sectionKey) {
             value="${escapeHTML(item.image_url || "")}"
             placeholder="https://..."
           >
-
-          <small style="color:#b6accd">
-            Hiện tại nhập đường dẫn ảnh trực tuyến.
-            Chưa tải ảnh trực tiếp lên kho lưu trữ.
-          </small>
         </div>
 
         <div class="app-form-field">
@@ -2644,6 +2889,7 @@ function editWebsiteContent(sectionKey) {
           <input
             class="app-input"
             name="button_url"
+            type="url"
             value="${escapeHTML(item.button_url || "")}"
             placeholder="https://..."
           >
@@ -2660,9 +2906,8 @@ function editWebsiteContent(sectionKey) {
           >${escapeHTML(JSON.stringify(extraData, null, 2))}</textarea>
 
           <small style="color:#b6accd">
-            Dữ liệu bổ sung dùng cho hồ sơ giáo viên,
-            thành tựu, khóa học và thông tin liên hệ.
-            Nếu chưa cần chỉnh sửa, hãy giữ nguyên nội dung này.
+            Nếu không cần chỉnh sửa dữ liệu nâng cao,
+            hãy giữ nguyên nội dung JSON hiện tại.
           </small>
         </div>
 
@@ -2691,6 +2936,11 @@ function editWebsiteContent(sectionKey) {
   );
 }
 
+
+/* =========================================================
+   SAVE WEBSITE CONTENT
+========================================================= */
+
 async function saveWebsiteContent(sectionKey) {
   if (!isAdmin()) {
     alert("Chỉ Admin mới được lưu nội dung website.");
@@ -2705,25 +2955,93 @@ async function saveWebsiteContent(sectionKey) {
     new FormData(form).entries()
   );
 
-  let extraData = {};
+  const existingItem = allWebsiteContent.find(
+    item => item.section_key === sectionKey
+  );
 
-  try {
-    extraData = JSON.parse(values.extra_data || "{}");
-
-    if (
-      extraData === null ||
-      Array.isArray(extraData) ||
-      typeof extraData !== "object"
-    ) {
-      throw new Error("Dữ liệu bổ sung phải là một JSON object.");
-    }
-  } catch (error) {
-    alert("Dữ liệu JSON không hợp lệ: " + error.message);
+  if (!existingItem) {
+    alert("Không tìm thấy dữ liệu cần cập nhật.");
     return;
   }
 
-  const imageUrl = values.image_url.trim();
-  const buttonUrl = values.button_url.trim();
+  let extraData = {
+    ...(existingItem.extra_data || {})
+  };
+
+  if (sectionKey === "teacher_profile") {
+
+    const avatarUrl = String(values.avatar_url || "").trim();
+    const imageUrl = String(values.image_url || "").trim();
+
+    const gallery = websiteTextToArray(values.gallery);
+
+    const urlsToCheck = [
+      avatarUrl,
+      imageUrl,
+      ...gallery
+    ].filter(Boolean);
+
+    if (!websiteValidateUrls(urlsToCheck, "Ảnh hồ sơ")) {
+      return;
+    }
+
+    extraData = {
+      ...extraData,
+
+      avatar_url: avatarUrl,
+
+      specialization: String(
+        values.specialization || ""
+      ).trim(),
+
+      degree: String(
+        values.degree || ""
+      ).trim(),
+
+      education: websiteArrayToText(
+        websiteTextToArray(values.education)
+      ).split("\n").filter(Boolean),
+
+      certificates: websiteTextToArray(
+        values.certificates
+      ),
+
+      experience: websiteTextToArray(
+        values.experience
+      ),
+
+      achievements: websiteTextToArray(
+        values.achievements
+      ),
+
+      gallery: websiteParseGallery(
+        values.gallery
+      )
+    };
+
+  } else {
+
+    try {
+      extraData = JSON.parse(values.extra_data || "{}");
+
+      if (
+        extraData === null ||
+        Array.isArray(extraData) ||
+        typeof extraData !== "object"
+      ) {
+        throw new Error(
+          "Dữ liệu bổ sung phải là một JSON object."
+        );
+      }
+
+    } catch (error) {
+      alert("Dữ liệu JSON không hợp lệ: " + error.message);
+      return;
+    }
+  }
+
+  const imageUrl = String(values.image_url || "").trim();
+  const buttonUrl = String(values.button_url || "").trim();
 
   if (imageUrl && !safeUrl(imageUrl)) {
     alert("Đường dẫn hình ảnh phải là URL HTTP hoặc HTTPS hợp lệ.");
@@ -2736,12 +3054,11 @@ async function saveWebsiteContent(sectionKey) {
   }
 
   const payload = {
-    section_key: sectionKey,
-    title: values.title.trim(),
-    subtitle: values.subtitle.trim(),
-    content: values.content.trim(),
+    title: String(values.title || "").trim(),
+    subtitle: String(values.subtitle || "").trim(),
+    content: String(values.content || "").trim(),
     image_url: imageUrl || null,
-    button_text: values.button_text.trim(),
+    button_text: String(values.button_text || "").trim(),
     button_url: buttonUrl || null,
     extra_data: extraData,
     is_published: form.elements.is_published.checked,
@@ -2768,6 +3085,11 @@ async function saveWebsiteContent(sectionKey) {
   }
 }
 
+
+/* =========================================================
+   PUBLISH / HIDE WEBSITE CONTENT
+========================================================= */
+
 async function toggleWebsitePublish(sectionKey) {
   if (!isAdmin()) {
     alert("Chỉ Admin mới được thay đổi trạng thái công khai.");
@@ -2784,7 +3106,6 @@ async function toggleWebsitePublish(sectionKey) {
   }
 
   const nextStatus = !item.is_published;
-
   const action = nextStatus ? "công khai" : "ẩn";
 
   if (!confirm(`Bạn có chắc chắn muốn ${action} mục nội dung này?`)) {
@@ -3152,3 +3473,7 @@ document.addEventListener("DOMContentLoaded", async () => {
 
   console.log("QUYNH HANZII WORLD initialized.");
 });
+
+
+
+
