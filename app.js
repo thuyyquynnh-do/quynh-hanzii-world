@@ -1,9 +1,9 @@
-
 /* =========================================================
    QUYNH HANZII WORLD
    APP.JS
    SUPABASE + AUTHENTICATION + DASHBOARD
    STUDENTS + COURSES + CLASSES + SCHEDULES
+   ADMIN WEBSITE CONTENT MANAGEMENT
 ========================================================= */
 
 
@@ -34,6 +34,8 @@ let allCourses = [];
 let allClasses = [];
 let allSchedules = [];
 let studentClassIds = [];
+
+let allWebsiteContent = [];
 
 let currentDashboardPage = "overview";
 let currentAuthMode = "login";
@@ -113,7 +115,10 @@ function friendlyError(error) {
     return "Dữ liệu này đã tồn tại.";
   }
 
-  if (message.includes("row-level security")) {
+  if (
+    message.includes("row-level security") ||
+    message.includes("permission denied")
+  ) {
     return "Bạn chưa được cấp quyền thực hiện thao tác này.";
   }
 
@@ -146,6 +151,12 @@ function safeUrl(value) {
 function isTeacher() {
   return ["teacher", "admin"].includes(
     String(currentProfile?.role || "").toLowerCase()
+  );
+}
+
+function isAdmin() {
+  return (
+    String(currentProfile?.role || "").toLowerCase() === "admin"
   );
 }
 
@@ -675,7 +686,9 @@ function createDashboard(role) {
 
   if (dashboard) dashboard.remove();
 
-  const teacher = role === "teacher";
+  const normalizedRole = String(role || "").toLowerCase();
+  const teacher = ["teacher", "admin"].includes(normalizedRole);
+  const admin = normalizedRole === "admin";
 
   const menuItems = teacher
     ? [
@@ -687,6 +700,9 @@ function createDashboard(role) {
         ["assignments", "✎", "Bài tập"],
         ["materials", "▧", "Tài liệu"],
         ["submissions", "✓", "Bài nộp"],
+        ...(admin
+          ? [["website", "✧", "Quản lý giao diện website"]]
+          : []),
         ["settings", "⚙", "Tài khoản"]
       ]
     : [
@@ -757,7 +773,7 @@ function createDashboard(role) {
           <div>
             <strong>${escapeHTML(currentProfile?.full_name || "Người dùng")}</strong>
             <p style="font-size:10px;color:#b6accd">
-              ${teacher ? "Giáo viên" : "Học viên"}
+              ${admin ? "Quản trị viên" : teacher ? "Giáo viên" : "Học viên"}
             </p>
           </div>
 
@@ -785,7 +801,9 @@ function createDashboard(role) {
 ========================================================= */
 
 async function openTeacherDashboard() {
-  createDashboard("teacher");
+  const role = String(currentProfile?.role || "teacher").toLowerCase();
+
+  createDashboard(role);
 
   await Promise.all([
     loadStudents(),
@@ -811,6 +829,11 @@ async function openStudentDashboard() {
 ========================================================= */
 
 async function navigateDashboard(page) {
+  if (page === "website" && !isAdmin()) {
+    alert("Bạn không có quyền truy cập khu vực quản lý giao diện website.");
+    return;
+  }
+
   currentDashboardPage = page;
 
   document.querySelectorAll(".app-sidebar-menu button").forEach(button => {
@@ -824,6 +847,20 @@ async function navigateDashboard(page) {
 }
 
 async function renderDashboardPage(page) {
+  if (page === "website" && !isAdmin()) {
+    const content = $("dashboardContent");
+
+    if (content) {
+      content.innerHTML = `
+        <div class="app-notice">
+          Bạn không có quyền truy cập khu vực này.
+        </div>
+      `;
+    }
+
+    return;
+  }
+
   const titles = {
     overview: ["Tổng quan", "Chào mừng đến với QUYNH HANZII WORLD."],
     students: ["Quản lý học viên", "Theo dõi và phê duyệt tài khoản học viên."],
@@ -835,6 +872,7 @@ async function renderDashboardPage(page) {
     assignments: ["Bài tập", "Khu vực bài tập học tập."],
     materials: ["Tài liệu", "Khu vực tài liệu học tập."],
     submissions: ["Bài nộp", "Theo dõi bài làm của học viên."],
+    website: ["Quản lý giao diện website", "Chỉnh sửa nội dung website QUYNH HANZII WORLD."],
     settings: ["Tài khoản", "Thông tin cá nhân và bảo mật."]
   };
 
@@ -891,6 +929,18 @@ async function renderDashboardPage(page) {
 
       case "submissions":
         content.innerHTML = renderComingSoon("Bài nộp");
+        break;
+
+      case "website":
+        if (!isAdmin()) {
+          throw new Error("Bạn không có quyền quản lý nội dung website.");
+        }
+
+        await loadWebsiteContent();
+
+        if (currentDashboardPage === "website") {
+          content.innerHTML = renderWebsiteManagementPage();
+        }
         break;
 
       case "settings":
@@ -1085,6 +1135,16 @@ function renderTeacherOverview() {
           <button class="app-btn" onclick="navigateDashboard('schedules')">
             Tạo lịch học
           </button>
+
+          ${
+            isAdmin()
+              ? `
+                <button class="app-btn" onclick="navigateDashboard('website')">
+                  ✧ Quản lý giao diện website
+                </button>
+              `
+              : ""
+          }
         </div>
       </div>
 
@@ -2299,7 +2359,460 @@ function renderStudentSchedulesPage() {
 
 
 /* =========================================================
-   24. MODULES NOT YET CONNECTED
+   24. WEBSITE CONTENT MANAGEMENT
+========================================================= */
+
+/*
+  Khu vực này dành riêng cho tài khoản ADMIN.
+
+  Dữ liệu được lưu trong bảng:
+  public.website_content
+
+  Các section_key đã tạo:
+  homepage_hero
+  teacher_profile
+  homepage_about
+  homepage_achievements
+  homepage_contact
+  homepage_courses
+*/
+
+const WEBSITE_SECTION_LABELS = {
+  homepage_hero: "Trang chủ - Banner giới thiệu",
+  teacher_profile: "Hồ sơ giáo viên",
+  homepage_about: "Giới thiệu website",
+  homepage_achievements: "Thành tựu",
+  homepage_contact: "Thông tin liên hệ",
+  homepage_courses: "Giới thiệu khóa học"
+};
+
+async function loadWebsiteContent() {
+  if (!isAdmin()) {
+    throw new Error("Chỉ Admin mới được quản lý nội dung website.");
+  }
+
+  const { data, error } = await supabaseClient
+    .from("website_content")
+    .select("*")
+    .order("section_key", { ascending: true });
+
+  if (error) throw error;
+
+  allWebsiteContent = data || [];
+}
+
+function renderWebsiteManagementPage() {
+  if (!isAdmin()) {
+    return `
+      <div class="app-notice">
+        Bạn không có quyền truy cập khu vực này.
+      </div>
+    `;
+  }
+
+  const sections = Object.keys(WEBSITE_SECTION_LABELS);
+
+  return `
+    <div class="app-panel" style="margin-bottom:20px">
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap">
+        <div>
+          <h2>✧ Quản lý nội dung website</h2>
+
+          <p style="color:#b6accd;font-size:12px;line-height:1.8;margin-top:8px">
+            Chỉnh sửa nội dung giới thiệu, hồ sơ giáo viên,
+            khóa học và thông tin liên hệ của QUYNH HANZII WORLD.
+          </p>
+        </div>
+
+        <button
+          class="app-btn"
+          type="button"
+          onclick="refreshWebsiteContent()"
+        >
+          ↻ Làm mới
+        </button>
+      </div>
+
+      <div class="app-notice" style="margin-top:18px">
+        Nội dung ở trạng thái nháp sẽ chưa được công khai.
+        Chỉ những mục được bật công khai mới được phép hiển thị
+        trên website sau khi hoàn thành phần kết nối trang chủ.
+      </div>
+
+    </div>
+
+    <div class="app-content-grid">
+
+      ${sections.map(sectionKey => {
+        const item = allWebsiteContent.find(
+          content => content.section_key === sectionKey
+        );
+
+        return `
+          <div class="app-panel">
+
+            <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px">
+
+              <div>
+                <h2>${escapeHTML(WEBSITE_SECTION_LABELS[sectionKey])}</h2>
+
+                <p style="font-size:11px;color:#b6accd;margin-top:6px">
+                  ${escapeHTML(sectionKey)}
+                </p>
+              </div>
+
+              ${
+                item?.is_published
+                  ? `<span class="app-badge approved">Đang công khai</span>`
+                  : `<span class="app-badge pending">Bản nháp</span>`
+              }
+
+            </div>
+
+            <div style="margin-top:16px">
+
+              <p style="font-size:12px;color:#d9d1eb;line-height:1.9">
+                <strong>Tiêu đề:</strong>
+                ${escapeHTML(item?.title || "Chưa nhập")}<br>
+
+                <strong>Tiêu đề phụ:</strong>
+                ${escapeHTML(item?.subtitle || "Chưa nhập")}<br>
+
+                <strong>Nội dung:</strong>
+                ${escapeHTML(item?.content || "Chưa nhập")}
+              </p>
+
+              ${
+                item?.image_url
+                  ? `
+                    <div style="margin-top:12px">
+                      <img
+                        src="${escapeHTML(safeUrl(item.image_url))}"
+                        alt=""
+                        style="width:100%;max-height:150px;object-fit:cover;border-radius:12px"
+                      >
+                    </div>
+                  `
+                  : ""
+              }
+
+            </div>
+
+            <div class="app-actions" style="margin-top:18px">
+
+              <button
+                class="app-btn primary"
+                type="button"
+                onclick="editWebsiteContent('${sectionKey}')"
+              >
+                ✎ Chỉnh sửa
+              </button>
+
+              ${
+                item
+                  ? `
+                    <button
+                      class="app-btn ${item.is_published ? "danger" : "success"}"
+                      type="button"
+                      onclick="toggleWebsitePublish('${sectionKey}')"
+                    >
+                      ${item.is_published ? "Ẩn nội dung" : "Công khai"}
+                    </button>
+                  `
+                  : ""
+              }
+
+            </div>
+
+          </div>
+        `;
+      }).join("")}
+
+    </div>
+  `;
+}
+
+async function refreshWebsiteContent() {
+  if (!isAdmin()) {
+    alert("Bạn không có quyền thực hiện thao tác này.");
+    return;
+  }
+
+  try {
+    await loadWebsiteContent();
+    await renderDashboardPage("website");
+  } catch (error) {
+    alert(friendlyError(error));
+  }
+}
+
+function editWebsiteContent(sectionKey) {
+  if (!isAdmin()) {
+    alert("Chỉ Admin mới được chỉnh sửa nội dung website.");
+    return;
+  }
+
+  if (!Object.prototype.hasOwnProperty.call(
+    WEBSITE_SECTION_LABELS,
+    sectionKey
+  )) {
+    alert("Không tìm thấy khu vực nội dung.");
+    return;
+  }
+
+  const item = allWebsiteContent.find(
+    content => content.section_key === sectionKey
+  );
+
+  if (!item) {
+    alert("Không tìm thấy dữ liệu khu vực này trong website_content.");
+    return;
+  }
+
+  const extraData = item.extra_data || {};
+
+  showAppModal(
+    "Chỉnh sửa: " + WEBSITE_SECTION_LABELS[sectionKey],
+    `
+      <form id="websiteContentForm" class="app-form-grid">
+
+        <div class="app-form-field full">
+          <label>Tiêu đề</label>
+
+          <input
+            class="app-input"
+            name="title"
+            value="${escapeHTML(item.title || "")}"
+            placeholder="Nhập tiêu đề"
+          >
+        </div>
+
+        <div class="app-form-field full">
+          <label>Tiêu đề phụ</label>
+
+          <input
+            class="app-input"
+            name="subtitle"
+            value="${escapeHTML(item.subtitle || "")}"
+            placeholder="Nhập tiêu đề phụ"
+          >
+        </div>
+
+        <div class="app-form-field full">
+          <label>Nội dung giới thiệu</label>
+
+          <textarea
+            class="app-textarea"
+            name="content"
+            rows="5"
+            placeholder="Nhập nội dung..."
+          >${escapeHTML(item.content || "")}</textarea>
+        </div>
+
+        <div class="app-form-field full">
+          <label>Đường dẫn hình ảnh (URL HTTPS)</label>
+
+          <input
+            class="app-input"
+            name="image_url"
+            type="url"
+            value="${escapeHTML(item.image_url || "")}"
+            placeholder="https://..."
+          >
+
+          <small style="color:#b6accd">
+            Hiện tại nhập đường dẫn ảnh trực tuyến.
+            Chưa tải ảnh trực tiếp lên kho lưu trữ.
+          </small>
+        </div>
+
+        <div class="app-form-field">
+          <label>Chữ trên nút</label>
+
+          <input
+            class="app-input"
+            name="button_text"
+            value="${escapeHTML(item.button_text || "")}"
+            placeholder="Ví dụ: Tìm hiểu thêm"
+          >
+        </div>
+
+        <div class="app-form-field">
+          <label>Đường dẫn của nút</label>
+
+          <input
+            class="app-input"
+            name="button_url"
+            value="${escapeHTML(item.button_url || "")}"
+            placeholder="https://..."
+          >
+        </div>
+
+        <div class="app-form-field full">
+          <label>Dữ liệu bổ sung (JSON)</label>
+
+          <textarea
+            class="app-textarea"
+            name="extra_data"
+            rows="8"
+            spellcheck="false"
+          >${escapeHTML(JSON.stringify(extraData, null, 2))}</textarea>
+
+          <small style="color:#b6accd">
+            Dữ liệu bổ sung dùng cho hồ sơ giáo viên,
+            thành tựu, khóa học và thông tin liên hệ.
+            Nếu chưa cần chỉnh sửa, hãy giữ nguyên nội dung này.
+          </small>
+        </div>
+
+        <div class="app-form-field full">
+          <label style="display:flex;align-items:center;gap:10px">
+            <input
+              type="checkbox"
+              name="is_published"
+              ${item.is_published ? "checked" : ""}
+            >
+            Công khai nội dung
+          </label>
+        </div>
+
+        <div class="app-form-field full">
+          <button class="app-btn primary" type="submit">
+            Lưu nội dung
+          </button>
+        </div>
+
+      </form>
+    `,
+    async () => {
+      await saveWebsiteContent(sectionKey);
+    }
+  );
+}
+
+async function saveWebsiteContent(sectionKey) {
+  if (!isAdmin()) {
+    alert("Chỉ Admin mới được lưu nội dung website.");
+    return;
+  }
+
+  const form = $("websiteContentForm");
+
+  if (!form || !form.reportValidity()) return;
+
+  const values = Object.fromEntries(
+    new FormData(form).entries()
+  );
+
+  let extraData = {};
+
+  try {
+    extraData = JSON.parse(values.extra_data || "{}");
+
+    if (
+      extraData === null ||
+      Array.isArray(extraData) ||
+      typeof extraData !== "object"
+    ) {
+      throw new Error("Dữ liệu bổ sung phải là một JSON object.");
+    }
+  } catch (error) {
+    alert("Dữ liệu JSON không hợp lệ: " + error.message);
+    return;
+  }
+
+  const imageUrl = values.image_url.trim();
+  const buttonUrl = values.button_url.trim();
+
+  if (imageUrl && !safeUrl(imageUrl)) {
+    alert("Đường dẫn hình ảnh phải là URL HTTP hoặc HTTPS hợp lệ.");
+    return;
+  }
+
+  if (buttonUrl && !safeUrl(buttonUrl)) {
+    alert("Đường dẫn nút phải là URL HTTP hoặc HTTPS hợp lệ.");
+    return;
+  }
+
+  const payload = {
+    section_key: sectionKey,
+    title: values.title.trim(),
+    subtitle: values.subtitle.trim(),
+    content: values.content.trim(),
+    image_url: imageUrl || null,
+    button_text: values.button_text.trim(),
+    button_url: buttonUrl || null,
+    extra_data: extraData,
+    is_published: form.elements.is_published.checked,
+    updated_at: new Date().toISOString()
+  };
+
+  try {
+    const { error } = await supabaseClient
+      .from("website_content")
+      .update(payload)
+      .eq("section_key", sectionKey);
+
+    if (error) throw error;
+
+    closeAppModal();
+
+    await loadWebsiteContent();
+    await renderDashboardPage("website");
+
+    alert("Đã lưu nội dung website thành công.");
+
+  } catch (error) {
+    alert(friendlyError(error));
+  }
+}
+
+async function toggleWebsitePublish(sectionKey) {
+  if (!isAdmin()) {
+    alert("Chỉ Admin mới được thay đổi trạng thái công khai.");
+    return;
+  }
+
+  const item = allWebsiteContent.find(
+    content => content.section_key === sectionKey
+  );
+
+  if (!item) {
+    alert("Không tìm thấy nội dung.");
+    return;
+  }
+
+  const nextStatus = !item.is_published;
+
+  const action = nextStatus ? "công khai" : "ẩn";
+
+  if (!confirm(`Bạn có chắc chắn muốn ${action} mục nội dung này?`)) {
+    return;
+  }
+
+  try {
+    const { error } = await supabaseClient
+      .from("website_content")
+      .update({
+        is_published: nextStatus,
+        updated_at: new Date().toISOString()
+      })
+      .eq("section_key", sectionKey);
+
+    if (error) throw error;
+
+    await loadWebsiteContent();
+    await renderDashboardPage("website");
+
+  } catch (error) {
+    alert(friendlyError(error));
+  }
+}
+
+
+/* =========================================================
+   25. MODULES NOT YET CONNECTED
 ========================================================= */
 
 function renderComingSoon(name) {
@@ -2326,7 +2839,7 @@ function renderComingSoon(name) {
 
 
 /* =========================================================
-   25. ACCOUNT SETTINGS
+   26. ACCOUNT SETTINGS
 ========================================================= */
 
 function renderSettingsPage() {
@@ -2363,7 +2876,13 @@ function renderSettingsPage() {
 
           <input
             class="app-input"
-            value="${isTeacher() ? "Giáo viên" : "Học viên"}"
+            value="${
+              isAdmin()
+                ? "Quản trị viên"
+                : isTeacher()
+                  ? "Giáo viên"
+                  : "Học viên"
+            }"
             disabled
           >
         </div>
@@ -2417,7 +2936,7 @@ async function updateProfile(event) {
 
 
 /* =========================================================
-   26. APP MODAL
+   27. APP MODAL
 ========================================================= */
 
 function showAppModal(title, content, callback = null) {
@@ -2478,7 +2997,7 @@ function closeAppModal() {
 
 
 /* =========================================================
-   27. LOGOUT
+   28. LOGOUT
 ========================================================= */
 
 async function logout() {
@@ -2496,6 +3015,7 @@ async function logout() {
     allCourses = [];
     allClasses = [];
     allSchedules = [];
+    allWebsiteContent = [];
     studentClassIds = [];
 
     closeAppModal();
@@ -2508,7 +3028,7 @@ async function logout() {
 
 
 /* =========================================================
-   28. MOBILE NAVIGATION
+   29. MOBILE NAVIGATION
 ========================================================= */
 
 function setupMobileMenu() {
@@ -2533,7 +3053,7 @@ function setupMobileMenu() {
 
 
 /* =========================================================
-   29. GLOBAL EVENT LISTENERS
+   30. GLOBAL EVENT LISTENERS
 ========================================================= */
 
 function setupGlobalEvents() {
@@ -2563,7 +3083,7 @@ function setupGlobalEvents() {
 
 
 /* =========================================================
-   30. FOOTER YEAR
+   31. FOOTER YEAR
 ========================================================= */
 
 function updateFooterYear() {
@@ -2572,7 +3092,7 @@ function updateFooterYear() {
 
 
 /* =========================================================
-   31. SUPABASE AUTH STATE
+   32. SUPABASE AUTH STATE
 ========================================================= */
 
 supabaseClient.auth.onAuthStateChange((event, session) => {
@@ -2584,7 +3104,7 @@ supabaseClient.auth.onAuthStateChange((event, session) => {
 
 
 /* =========================================================
-   32. EXPORT FUNCTIONS
+   33. EXPORT FUNCTIONS
 ========================================================= */
 
 window.openAuthModal = openAuthModal;
@@ -2610,12 +3130,16 @@ window.removeStudentFromClass = removeStudentFromClass;
 window.showScheduleForm = showScheduleForm;
 window.deleteSchedule = deleteSchedule;
 
+window.refreshWebsiteContent = refreshWebsiteContent;
+window.editWebsiteContent = editWebsiteContent;
+window.toggleWebsitePublish = toggleWebsitePublish;
+
 window.showAppModal = showAppModal;
 window.closeAppModal = closeAppModal;
 
 
 /* =========================================================
-   33. INITIALIZATION
+   34. INITIALIZATION
 ========================================================= */
 
 document.addEventListener("DOMContentLoaded", async () => {
