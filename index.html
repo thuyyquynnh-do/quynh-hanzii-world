@@ -8,7 +8,7 @@
 
   <title>QUYNH HANZII WORLD | Your World of Chinese Learning</title>
 
-  <meta name="description" content="QUYNH HANZII WORLD - Không gian học tiếng Trung trực tuyến dành cho người học ở mọi trình độ.">
+  <meta name="description" content="Không gian học tiếng Trung trực tuyến QUYNH HANZII WORLD.">
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -22,356 +22,458 @@
 
 <body>
 
-  <div class="page-glow glow-one"></div>
+  <!-- BACKGROUND -->
+  <div class="page-glow glow-one" id="pageGlow"></div>
   <div class="page-glow glow-two"></div>
+  <div class="background-stars"></div>
 
   <!-- HEADER -->
-  <header class="site-header">
-    <a href="#" class="brand" aria-label="QUYNH HANZII WORLD">
-      <div class="brand-symbol">琼</div>
-      <div class="brand-text">
-        <strong>QUYNH HANZII WORLD</strong>
-        <small>YOUR WORLD OF CHINESE LEARNING</small>
-      </div>
-    </a>
+  <header class="site-header" id="header">
 
-    <button
-      class="menu-toggle"
-      id="menuToggle"
-      type="button"
-      aria-label="Mở menu"
-      aria-expanded="false"
-    >
-      <span></span>
-      <span></span>
-      <span></span>
-    </button>
+    <div class="header-inner">
 
-    <nav class="main-nav" id="mainNav">
-      <a href="#home">Trang chủ</a>
-      <a href="#courses">Khóa học</a>
-      <a href="#features">Trải nghiệm</a>
-      <a href="#teacher">Giáo viên</a>
+      <a href="#home" class="brand" aria-label="QUYNH HANZII WORLD">
+        <div class="brand-symbol">琼</div>
 
-      <button class="nav-login" type="button" onclick="openModal()">
-        Đăng nhập <span>↗</span>
+        <div class="brand-text">
+          <strong>QUYNH HANZII WORLD</strong>
+          <small>YOUR WORLD OF CHINESE LEARNING</small>
+        </div>
+      </a>
+
+      <button
+        class="menu-toggle"
+        id="menuToggle"
+        type="button"
+        aria-label="Mở menu"
+        aria-expanded="false"
+      >
+        <span></span>
+        <span></span>
+        <span></span>
       </button>
-    </nav>
+
+      <nav class="main-nav" id="mainNav">
+
+        <a href="#home">Trang chủ</a>
+        <a href="#courses">Khóa học</a>
+        <a href="#features">Trải nghiệm</a>
+        <a href="#teacher">Giáo viên</a>
+
+        <button
+          class="nav-login"
+          type="button"
+          onclick="openAuthModal('login')"
+        >
+          Đăng nhập <span>↗</span>
+        </button>
+
+      </nav>
+
+    </div>
+
   </header>
 
-  <!-- HERO -->
-  <main id="home">
+  <!-- MAIN -->
+  <main id="main">
 
-    <section class="hero">
-      <div class="hero-content">
+    <!-- HERO -->
+    <section class="hero" id="home">
 
-        <div class="eyebrow">
-          <span class="eyebrow-dot"></span>
-          YOUR JOURNEY STARTS HERE
-        </div>
+      <div class="container hero-grid">
 
-        <h1>
-          Khám phá thế giới
-          <span>tiếng Trung</span>
-          theo cách của bạn.
-        </h1>
+        <div class="hero-content">
 
-        <p class="hero-description">
-          Một không gian học tập trực tuyến được thiết kế để bạn
-          chinh phục tiếng Trung từng bước, từ những kiến thức đầu tiên
-          đến khả năng sử dụng ngôn ngữ tự tin và tự nhiên.
-        </p>
-
-        <div class="hero-actions">
-          <button class="primary-button" type="button" onclick="openModal()">
-            Bắt đầu học ngay <span>→</span>
-          </button>
-
-          <a class="secondary-button" href="#courses">
-            Khám phá khóa học
-          </a>
-        </div>
-
-        <p class="hero-note">
-          <span>✦</span>
-          Learn with passion · Grow with confidence
-        </p>
-
-      </div>
-
-      <div class="hero-art">
-
-        <div class="orbit orbit-one"></div>
-        <div class="orbit orbit-two"></div>
-
-        <div class="hero-glass-card">
-          <div class="card-topline">
-            <span>汉语学习</span>
-            <span>01 / 06</span>
+          <div class="eyebrow">
+            <span class="eyebrow-dot"></span>
+            YOUR JOURNEY STARTS HERE
           </div>
 
-          <div class="hero-character">学</div>
-          <div class="hero-pinyin">XUÉ</div>
-          <div class="hero-meaning">HỌC TẬP</div>
+          <h1>
+            Khám phá thế giới
+            <span class="gradient-text">tiếng Trung</span>
+            theo cách của bạn.
+          </h1>
 
-          <div class="character-divider"></div>
-
-          <p class="hero-motto">
-            每天进步一点点
+          <p class="hero-description">
+            Một không gian học tập trực tuyến được thiết kế để bạn
+            chinh phục tiếng Trung từng bước, từ những kiến thức đầu tiên
+            đến khả năng sử dụng ngôn ngữ tự tin và tự nhiên.
           </p>
 
-          <div class="card-bottomline">
-            <span>CHINESE</span>
-            <span>LEARNING WORLD</span>
+          <div class="hero-actions">
+
+            <button
+              class="primary-button"
+              type="button"
+              onclick="openAuthModal('login')"
+            >
+              Bắt đầu học ngay <span>→</span>
+            </button>
+
+            <a class="secondary-button" href="#courses">
+              Khám phá khóa học
+            </a>
+
           </div>
+
+          <p class="hero-note">
+            <span>✦</span>
+            Learn with passion · Grow with confidence
+          </p>
+
         </div>
 
-        <div class="floating-chip chip-top">
-          ✨ Learn every day
-        </div>
+        <!-- HERO ART -->
+        <div class="hero-art">
 
-        <div class="floating-chip chip-bottom">
-          中文 · 汉语 · HSK
-        </div>
+          <div class="orbit orbit-one"></div>
+          <div class="orbit orbit-two"></div>
 
-        <div class="sparkle sparkle-one">✧</div>
-        <div class="sparkle sparkle-two">✦</div>
-        <div class="sparkle sparkle-three">✧</div>
+          <div class="hero-glass-card">
+
+            <div class="card-topline">
+              <span>汉语学习</span>
+              <span>01 / 06</span>
+            </div>
+
+            <div class="hero-character">学</div>
+
+            <div class="hero-pinyin">XUÉ</div>
+
+            <div class="hero-meaning">HỌC TẬP</div>
+
+            <div class="character-divider"></div>
+
+            <p class="hero-motto">
+              每天进步一点点
+            </p>
+
+            <div class="card-bottomline">
+              <span>CHINESE</span>
+              <span>LEARNING WORLD</span>
+            </div>
+
+          </div>
+
+          <div class="floating-chip chip-top">
+            ✨ Learn every day
+          </div>
+
+          <div class="floating-chip chip-bottom">
+            中文 · 汉语 · HSK
+          </div>
+
+          <div class="sparkle sparkle-one">✧</div>
+          <div class="sparkle sparkle-two">✦</div>
+          <div class="sparkle sparkle-three">✧</div>
+
+        </div>
 
       </div>
+
     </section>
 
     <!-- STATS -->
     <section class="stats-strip">
-      <div class="stat-item">
-        <strong>HSK 1–6</strong>
-        <span>Lộ trình học tập</span>
+
+      <div class="container stats-grid">
+
+        <div class="stat-item">
+          <strong>HSK 1–6</strong>
+          <span>Lộ trình học tập</span>
+        </div>
+
+        <div class="stat-item">
+          <strong>Online</strong>
+          <span>Học mọi lúc, mọi nơi</span>
+        </div>
+
+        <div class="stat-item">
+          <strong>1:1</strong>
+          <span>Hỗ trợ cá nhân</span>
+        </div>
+
+        <div class="stat-item">
+          <strong>∞</strong>
+          <span>Không ngừng tiến bộ</span>
+        </div>
+
       </div>
 
-      <div class="stat-item">
-        <strong>Online</strong>
-        <span>Học mọi lúc, mọi nơi</span>
-      </div>
-
-      <div class="stat-item">
-        <strong>1:1</strong>
-        <span>Hỗ trợ cá nhân</span>
-      </div>
-
-      <div class="stat-item">
-        <strong>∞</strong>
-        <span>Không ngừng tiến bộ</span>
-      </div>
     </section>
 
     <!-- COURSES -->
-    <section class="section" id="courses">
+    <section class="section courses-section" id="courses">
 
-      <div class="section-heading">
-        <div class="eyebrow">OUR LEARNING PATH</div>
+      <div class="container">
 
-        <h2>
-          Hành trình chinh phục
-          <span>tiếng Trung</span>
-        </h2>
+        <div class="section-heading">
 
-        <p>
-          Lựa chọn cấp độ phù hợp và bắt đầu hành trình của riêng bạn.
-        </p>
+          <div class="eyebrow">OUR LEARNING PATH</div>
+
+          <h2>
+            Hành trình chinh phục
+            <span class="gradient-text">tiếng Trung</span>
+          </h2>
+
+          <p>
+            Lựa chọn cấp độ phù hợp và bắt đầu hành trình của riêng bạn.
+          </p>
+
+        </div>
+
+        <div class="course-grid">
+
+          <article class="course-card course-one">
+            <span class="course-number">01</span>
+            <div class="course-symbol">初</div>
+            <h3>HSK 1</h3>
+            <p>Làm quen với tiếng Trung, phát âm, từ vựng và mẫu câu cơ bản.</p>
+            <span class="course-tag">BEGINNER</span>
+          </article>
+
+          <article class="course-card course-two">
+            <span class="course-number">02</span>
+            <div class="course-symbol">学</div>
+            <h3>HSK 2</h3>
+            <p>Mở rộng vốn từ, rèn luyện giao tiếp và xây dựng nền tảng vững chắc.</p>
+            <span class="course-tag">ELEMENTARY</span>
+          </article>
+
+          <article class="course-card course-three">
+            <span class="course-number">03</span>
+            <div class="course-symbol">进</div>
+            <h3>HSK 3</h3>
+            <p>Phát triển khả năng nghe, nói, đọc, viết trong tình huống thực tế.</p>
+            <span class="course-tag">PRE-INTERMEDIATE</span>
+          </article>
+
+          <article class="course-card course-four">
+            <span class="course-number">04</span>
+            <div class="course-symbol">精</div>
+            <h3>HSK 4</h3>
+            <p>Nâng cao khả năng sử dụng tiếng Trung trong học tập và cuộc sống.</p>
+            <span class="course-tag">INTERMEDIATE</span>
+          </article>
+
+          <article class="course-card course-five">
+            <span class="course-number">05</span>
+            <div class="course-symbol">高</div>
+            <h3>HSK 5</h3>
+            <p>Phát triển năng lực đọc hiểu, diễn đạt và sử dụng ngôn ngữ chuyên sâu.</p>
+            <span class="course-tag">UPPER INTERMEDIATE</span>
+          </article>
+
+          <article class="course-card course-six">
+            <span class="course-number">06</span>
+            <div class="course-symbol">博</div>
+            <h3>HSK 6</h3>
+            <p>Hoàn thiện năng lực tiếng Trung ở trình độ nâng cao.</p>
+            <span class="course-tag">ADVANCED</span>
+          </article>
+
+        </div>
+
       </div>
 
-      <div class="course-grid">
-
-        <article class="course-card course-one">
-          <span class="course-number">01</span>
-          <div class="course-symbol">初</div>
-          <h3>HSK 1</h3>
-          <p>Làm quen với tiếng Trung, phát âm, từ vựng và mẫu câu cơ bản.</p>
-          <span class="course-tag">BEGINNER</span>
-        </article>
-
-        <article class="course-card course-two">
-          <span class="course-number">02</span>
-          <div class="course-symbol">学</div>
-          <h3>HSK 2</h3>
-          <p>Mở rộng vốn từ, rèn luyện giao tiếp và xây dựng nền tảng vững chắc.</p>
-          <span class="course-tag">ELEMENTARY</span>
-        </article>
-
-        <article class="course-card course-three">
-          <span class="course-number">03</span>
-          <div class="course-symbol">进</div>
-          <h3>HSK 3</h3>
-          <p>Phát triển khả năng nghe, nói, đọc, viết trong tình huống thực tế.</p>
-          <span class="course-tag">PRE-INTERMEDIATE</span>
-        </article>
-
-        <article class="course-card course-four">
-          <span class="course-number">04</span>
-          <div class="course-symbol">精</div>
-          <h3>HSK 4</h3>
-          <p>Nâng cao khả năng sử dụng tiếng Trung trong học tập và cuộc sống.</p>
-          <span class="course-tag">INTERMEDIATE</span>
-        </article>
-
-        <article class="course-card course-five">
-          <span class="course-number">05</span>
-          <div class="course-symbol">高</div>
-          <h3>HSK 5</h3>
-          <p>Phát triển năng lực đọc hiểu, diễn đạt và sử dụng ngôn ngữ chuyên sâu.</p>
-          <span class="course-tag">UPPER INTERMEDIATE</span>
-        </article>
-
-        <article class="course-card course-six">
-          <span class="course-number">06</span>
-          <div class="course-symbol">博</div>
-          <h3>HSK 6</h3>
-          <p>Hoàn thiện năng lực tiếng Trung ở trình độ nâng cao.</p>
-          <span class="course-tag">ADVANCED</span>
-        </article>
-
-      </div>
     </section>
 
     <!-- FEATURES -->
     <section class="section features-section" id="features">
 
-      <div class="section-heading">
-        <div class="eyebrow">LEARN SMARTER</div>
+      <div class="container">
 
-        <h2>
-          Không gian học tập
-          <span>toàn diện</span>
-        </h2>
+        <div class="section-heading">
 
-        <p>
-          Tất cả những gì cần thiết cho hành trình học tiếng Trung của bạn.
-        </p>
+          <div class="eyebrow">LEARN SMARTER</div>
+
+          <h2>
+            Không gian học tập
+            <span class="gradient-text">toàn diện</span>
+          </h2>
+
+          <p>
+            Tất cả những gì cần thiết cho hành trình học tiếng Trung của bạn.
+          </p>
+
+        </div>
+
+        <div class="feature-grid">
+
+          <article class="feature-card">
+            <div class="feature-icon">📚</div>
+            <h3>Tài liệu học tập</h3>
+            <p>Truy cập tài liệu, bài giảng và nội dung học tập được giáo viên cung cấp.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">✍️</div>
+            <h3>Luyện tập trực tuyến</h3>
+            <p>Thực hành kiến thức qua hệ thống bài tập và bài kiểm tra.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">🎧</div>
+            <h3>Rèn luyện kỹ năng</h3>
+            <p>Phát triển khả năng nghe, nói, đọc và viết tiếng Trung.</p>
+          </article>
+
+          <article class="feature-card">
+            <div class="feature-icon">🌸</div>
+            <h3>Theo dõi tiến độ</h3>
+            <p>Quản lý lớp học, lịch học và kết quả học tập của bản thân.</p>
+          </article>
+
+        </div>
+
       </div>
 
-      <div class="feature-grid">
-
-        <article class="feature-card">
-          <div class="feature-icon">📚</div>
-          <h3>Tài liệu học tập</h3>
-          <p>Truy cập tài liệu, bài giảng và nội dung học tập được giáo viên cung cấp.</p>
-        </article>
-
-        <article class="feature-card">
-          <div class="feature-icon">✍️</div>
-          <h3>Luyện tập trực tuyến</h3>
-          <p>Thực hành kiến thức qua hệ thống bài tập và bài kiểm tra.</p>
-        </article>
-
-        <article class="feature-card">
-          <div class="feature-icon">🎧</div>
-          <h3>Rèn luyện kỹ năng</h3>
-          <p>Phát triển khả năng nghe, nói, đọc và viết tiếng Trung.</p>
-        </article>
-
-        <article class="feature-card">
-          <div class="feature-icon">🌸</div>
-          <h3>Theo dõi tiến độ</h3>
-          <p>Quản lý lớp học, lịch học và kết quả học tập của bản thân.</p>
-        </article>
-
-      </div>
     </section>
 
     <!-- TEACHER -->
     <section class="teacher-section" id="teacher">
 
-      <div class="teacher-content">
-        <div class="eyebrow">MEET YOUR TEACHER</div>
+      <div class="container teacher-grid">
 
-        <h2>
-          Học tiếng Trung bằng
-          sự tận tâm và cảm hứng.
-        </h2>
+        <div class="teacher-decoration">
+          <div class="teacher-decoration-inner">学</div>
+          <span>学习 · 成长 · 坚持</span>
+        </div>
 
-        <p>
-          QUYNH HANZII WORLD hướng đến một môi trường học tập
-          tích cực, có định hướng và phù hợp với năng lực của từng học viên.
-          Mỗi bài học là một bước tiến nhỏ trên hành trình chinh phục
-          tiếng Trung.
-        </p>
+        <div class="teacher-content">
 
-        <button class="primary-button" type="button" onclick="openModal()">
-          Khám phá lớp học <span>→</span>
-        </button>
+          <div class="eyebrow">MEET YOUR TEACHER</div>
+
+          <h2>
+            Học tiếng Trung bằng
+            sự tận tâm và cảm hứng.
+          </h2>
+
+          <p>
+            QUYNH HANZII WORLD hướng đến một môi trường học tập
+            tích cực, có định hướng và phù hợp với năng lực của từng học viên.
+            Mỗi bài học là một bước tiến nhỏ trên hành trình chinh phục
+            tiếng Trung.
+          </p>
+
+          <button
+            class="primary-button"
+            type="button"
+            onclick="openAuthModal('login')"
+          >
+            Khám phá lớp học <span>→</span>
+          </button>
+
+        </div>
+
       </div>
-
-      <div class="teacher-decoration">学</div>
 
     </section>
 
     <!-- CTA -->
     <section class="final-cta">
-      <div class="eyebrow">YOUR FUTURE STARTS TODAY</div>
 
-      <h2>
-        Sẵn sàng bắt đầu
-        <span style="color:var(--gold)">hành trình mới?</span>
-      </h2>
+      <div class="container">
 
-      <p>
-        Đăng nhập để bước vào không gian học tập của QUYNH HANZII WORLD.
-      </p>
+        <div class="cta-decoration">中文</div>
 
-      <button class="primary-button" type="button" onclick="openModal()">
-        Tham gia ngay <span>→</span>
-      </button>
+        <div class="eyebrow">YOUR FUTURE STARTS TODAY</div>
+
+        <h2>
+          Sẵn sàng bắt đầu
+          <span class="gradient-text">hành trình mới?</span>
+        </h2>
+
+        <p>
+          Đăng nhập để bước vào không gian học tập của QUYNH HANZII WORLD.
+        </p>
+
+        <button
+          class="primary-button"
+          type="button"
+          onclick="openAuthModal('login')"
+        >
+          Tham gia ngay <span>→</span>
+        </button>
+
+      </div>
+
     </section>
 
   </main>
 
   <!-- FOOTER -->
-  <footer class="site-footer">
+  <footer class="site-footer" id="footer">
 
-    <a href="#" class="brand footer-brand">
-      <div class="brand-symbol">琼</div>
+    <div class="container footer-inner">
 
-      <div class="brand-text">
-        <strong>QUYNH HANZII WORLD</strong>
-        <small>YOUR WORLD OF CHINESE LEARNING</small>
+      <a href="#home" class="brand footer-brand">
+
+        <div class="brand-symbol">琼</div>
+
+        <div class="brand-text">
+          <strong>QUYNH HANZII WORLD</strong>
+          <small>YOUR WORLD OF CHINESE LEARNING</small>
+        </div>
+
+      </a>
+
+      <div class="footer-copy">
+        © <span id="currentYear"></span> QUYNH HANZII WORLD.
+        All rights reserved.
       </div>
-    </a>
 
-    <div class="footer-copy">
-      © <span id="currentYear"></span> QUYNH HANZII WORLD.
-      All rights reserved.
     </div>
 
   </footer>
 
-  <!-- LOGIN MODAL -->
+  <!-- AUTHENTICATION MODAL -->
   <div
     class="modal-overlay"
     id="loginModal"
-    onclick="closeModalOutside(event)"
     aria-hidden="true"
   >
 
-    <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="loginTitle">
+    <div
+      class="modal-box"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="loginTitle"
+    >
 
       <button
         class="modal-close"
+        id="modalClose"
         type="button"
-        onclick="closeModal()"
+        onclick="closeAuthModal()"
         aria-label="Đóng"
-      >×</button>
+      >
+        ×
+      </button>
 
       <div class="modal-brand">
-        <span>琼</span>
+
+        <div class="modal-brand-symbol">琼</div>
+
         <h2 id="loginTitle">QUYNH HANZII WORLD</h2>
+
         <p>Your World of Chinese Learning</p>
+
       </div>
 
+      <!-- JavaScript renders login and registration forms here -->
       <div id="authPanel"></div>
 
-      <div class="modal-message" id="modalMessage" role="status"></div>
+      <div
+        class="modal-message"
+        id="modalMessage"
+        role="status"
+        aria-live="polite"
+      ></div>
 
     </div>
+
   </div>
 
   <!-- APPLICATION -->
