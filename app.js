@@ -1,6 +1,9 @@
+
 /* =========================================================
    QUYNH HANZII WORLD
-   APP.JS - AUTHENTICATION + STUDENT & TEACHER DASHBOARD
+   APP.JS
+   SUPABASE + AUTHENTICATION + DASHBOARD
+   STUDENTS + COURSES + CLASSES + SCHEDULES
 ========================================================= */
 
 
@@ -9,11 +12,13 @@
 ========================================================= */
 
 const SUPABASE_URL = "https://auhbjqdvfmyjllqqnmbf.supabase.co";
-const SUPABASE_KEY = "sb_publishable_BLvWmoKq2C5F2tjNPUnGHw_GRWbCq7_";
+
+const SUPABASE_ANON_KEY =
+  "sb_publishable_BLvWmoKq2C5F2tjNPUnGHw_GRWbCq7_";
 
 const supabaseClient = window.supabase.createClient(
   SUPABASE_URL,
-  SUPABASE_KEY
+  SUPABASE_ANON_KEY
 );
 
 
@@ -21,27 +26,26 @@ const supabaseClient = window.supabase.createClient(
    2. GLOBAL VARIABLES
 ========================================================= */
 
+let currentUser = null;
 let currentProfile = null;
 
 let allStudents = [];
 let allCourses = [];
 let allClasses = [];
 let allSchedules = [];
+let studentClassIds = [];
 
-let currentStudentFilter = "pending";
-let activeDashboardPage = "overview";
+let currentDashboardPage = "overview";
+let currentAuthMode = "login";
+
+let appModalCallback = null;
 
 
 /* =========================================================
    3. BASIC HELPERS
 ========================================================= */
 
-const $ = id => document.getElementById(id);
-
-function setText(id, value) {
-  const element = $(id);
-  if (element) element.textContent = value ?? "";
-}
+const $ = (id) => document.getElementById(id);
 
 function escapeHTML(value) {
   return String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -53,61 +57,49 @@ function escapeHTML(value) {
   })[char]);
 }
 
-function showMessage(message, type = "info") {
-  let box = $("appMessage");
-
-  if (!box) {
-    box = document.createElement("div");
-    box.id = "appMessage";
-    box.style.cssText = `
-      position:fixed;
-      top:20px;
-      right:20px;
-      z-index:99999;
-      max-width:360px;
-      padding:14px 20px;
-      border-radius:12px;
-      color:white;
-      font-size:14px;
-      box-shadow:0 8px 25px #0003;
-    `;
-    document.body.appendChild(box);
-  }
-
-  const colors = {
-    success: "#198754",
-    error: "#dc3545",
-    warning: "#d18b18",
-    info: "#6650a4"
-  };
-
-  box.style.background = colors[type] || colors.info;
-  box.textContent = message;
-  box.style.display = "block";
-
-  clearTimeout(box.hideTimer);
-  box.hideTimer = setTimeout(() => {
-    box.style.display = "none";
-  }, 4000);
+function setText(id, value) {
+  const element = $(id);
+  if (element) element.textContent = value ?? "";
 }
 
-function showLoading(button, loading, originalText = "Xác nhận") {
-  if (!button) return;
+function showMessage(message, type = "info") {
+  const box = $("modalMessage");
 
-  button.disabled = loading;
-  button.textContent = loading ? "Đang xử lý..." : originalText;
+  if (!box) {
+    alert(message);
+    return;
+  }
+
+  box.textContent = message;
+  box.className = "modal-message " + type;
+}
+
+function clearMessage() {
+  const box = $("modalMessage");
+
+  if (box) {
+    box.textContent = "";
+    box.className = "modal-message";
+  }
 }
 
 function formatDate(value) {
   if (!value) return "—";
 
-  return new Date(value).toLocaleDateString("vi-VN");
+  const date = new Date(value);
+
+  if (Number.isNaN(date.getTime())) return escapeHTML(value);
+
+  return date.toLocaleDateString("vi-VN");
+}
+
+function formatTime(value) {
+  if (!value) return "—";
+  return String(value).slice(0, 5);
 }
 
 function friendlyError(error) {
-  if (!error) return "Đã xảy ra lỗi.";
-
-  const message = error.message || String(error);
+  const message = error?.message || "Đã xảy ra lỗi.";
 
   if (message.includes("Invalid login credentials")) {
     return "Email hoặc mật khẩu không chính xác.";
@@ -117,50 +109,341 @@ function friendlyError(error) {
     return "Email này đã được đăng ký.";
   }
 
-  if (message.includes("Failed to fetch")) {
-    return "Không thể kết nối máy chủ. Vui lòng kiểm tra mạng.";
+  if (message.includes("duplicate key")) {
+    return "Dữ liệu này đã tồn tại.";
+  }
+
+  if (message.includes("row-level security")) {
+    return "Bạn chưa được cấp quyền thực hiện thao tác này.";
   }
 
   return message;
 }
 
-function isConfigured() {
-  return Boolean(
-    SUPABASE_URL &&
-    SUPABASE_KEY &&
-    window.supabase
+function setButtonLoading(button, loading, originalText = "Xác nhận") {
+  if (!button) return;
+
+  button.disabled = loading;
+  button.textContent = loading ? "Đang xử lý..." : originalText;
+}
+
+function safeUrl(value) {
+  if (!value) return "";
+
+  try {
+    const url = new URL(value);
+
+    if (url.protocol === "https:" || url.protocol === "http:") {
+      return url.href;
+    }
+  } catch (_) {
+    return "";
+  }
+
+  return "";
+}
+
+function isTeacher() {
+  return ["teacher", "admin"].includes(
+    String(currentProfile?.role || "").toLowerCase()
+  );
+}
+
+function isApprovedStudent() {
+  return (
+    String(currentProfile?.role || "").toLowerCase() === "student" &&
+    String(currentProfile?.approval_status || "").toLowerCase() === "approved"
   );
 }
 
 
 /* =========================================================
-   4. AUTHENTICATION - REGISTER STUDENT
+   4. AUTH MODAL
+========================================================= */
+
+function openAuthModal(mode = "login") {
+  currentAuthMode = mode;
+
+  const modal = $("loginModal");
+
+  if (!modal) return;
+
+  modal.classList.add("active");
+  modal.setAttribute("aria-hidden", "false");
+
+  renderAuthPanel(mode);
+
+  document.body.style.overflow = "hidden";
+}
+
+function closeAuthModal() {
+  const modal = $("loginModal");
+
+  if (!modal) return;
+
+  modal.classList.remove("active");
+  modal.setAttribute("aria-hidden", "true");
+
+  document.body.style.overflow = "";
+  clearMessage();
+}
+
+function renderAuthPanel(mode = "login") {
+  const panel = $("authPanel");
+
+  if (!panel) return;
+
+  currentAuthMode = mode;
+  clearMessage();
+
+  panel.innerHTML = `
+    <div class="auth-tabs">
+
+      <button
+        type="button"
+        class="auth-tab ${mode === "login" ? "active" : ""}"
+        onclick="renderAuthPanel('login')"
+      >
+        Học viên
+      </button>
+
+      <button
+        type="button"
+        class="auth-tab ${mode === "register" ? "active" : ""}"
+        onclick="renderAuthPanel('register')"
+      >
+        Đăng ký
+      </button>
+
+      <button
+        type="button"
+        class="auth-tab ${mode === "teacher" ? "active" : ""}"
+        onclick="renderAuthPanel('teacher')"
+      >
+        Giáo viên
+      </button>
+
+    </div>
+
+    ${
+      mode === "register"
+        ? renderRegisterForm()
+        : mode === "teacher"
+          ? renderTeacherLoginForm()
+          : renderStudentLoginForm()
+    }
+  `;
+
+  bindAuthForms();
+}
+
+function renderStudentLoginForm() {
+  return `
+    <form id="studentLoginForm" class="auth-form">
+
+      <h3>Chào mừng bạn trở lại!</h3>
+
+      <p>Đăng nhập để tiếp tục hành trình học tiếng Trung.</p>
+
+      <div class="auth-field">
+        <label for="studentLoginEmail">Email</label>
+        <input
+          id="studentLoginEmail"
+          type="email"
+          placeholder="Nhập email của bạn"
+          autocomplete="email"
+          required
+        >
+      </div>
+
+      <div class="auth-field">
+        <label for="studentLoginPassword">Mật khẩu</label>
+        <input
+          id="studentLoginPassword"
+          type="password"
+          placeholder="Nhập mật khẩu"
+          autocomplete="current-password"
+          required
+        >
+      </div>
+
+      <button class="auth-submit" type="submit">
+        Đăng nhập học viên
+      </button>
+
+    </form>
+
+    <div class="auth-switch">
+      Chưa có tài khoản?
+      <button type="button" onclick="renderAuthPanel('register')">
+        Đăng ký ngay
+      </button>
+    </div>
+  `;
+}
+
+function renderTeacherLoginForm() {
+  return `
+    <form id="teacherLoginForm" class="auth-form">
+
+      <h3>Khu vực giáo viên</h3>
+
+      <p>Đăng nhập bằng tài khoản giáo viên đã được cấp quyền.</p>
+
+      <div class="auth-field">
+        <label for="teacherLoginEmail">Email giáo viên</label>
+        <input
+          id="teacherLoginEmail"
+          type="email"
+          placeholder="Nhập email"
+          autocomplete="username"
+          required
+        >
+      </div>
+
+      <div class="auth-field">
+        <label for="teacherLoginPassword">Mật khẩu</label>
+        <input
+          id="teacherLoginPassword"
+          type="password"
+          placeholder="Nhập mật khẩu"
+          autocomplete="current-password"
+          required
+        >
+      </div>
+
+      <button class="auth-submit" type="submit">
+        Đăng nhập giáo viên
+      </button>
+
+    </form>
+
+    <div class="auth-notice">
+      Tài khoản giáo viên không được đăng ký công khai.
+    </div>
+  `;
+}
+
+function renderRegisterForm() {
+  return `
+    <form id="studentRegisterForm" class="auth-form">
+
+      <h3>Tạo tài khoản học viên</h3>
+
+      <p>Đăng ký để tham gia lớp học tại QUYNH HANZII WORLD.</p>
+
+      <div class="auth-field">
+        <label for="registerName">Họ và tên</label>
+        <input
+          id="registerName"
+          type="text"
+          placeholder="Nhập họ và tên"
+          autocomplete="name"
+          required
+        >
+      </div>
+
+      <div class="auth-field">
+        <label for="registerEmail">Email</label>
+        <input
+          id="registerEmail"
+          type="email"
+          placeholder="Nhập email"
+          autocomplete="email"
+          required
+        >
+      </div>
+
+      <div class="auth-field">
+        <label for="registerPassword">Mật khẩu</label>
+        <input
+          id="registerPassword"
+          type="password"
+          placeholder="Ít nhất 6 ký tự"
+          minlength="6"
+          autocomplete="new-password"
+          required
+        >
+      </div>
+
+      <div class="auth-field">
+        <label for="registerConfirmPassword">Nhập lại mật khẩu</label>
+        <input
+          id="registerConfirmPassword"
+          type="password"
+          placeholder="Nhập lại mật khẩu"
+          minlength="6"
+          autocomplete="new-password"
+          required
+        >
+      </div>
+
+      <button class="auth-submit" type="submit">
+        Đăng ký tài khoản
+      </button>
+
+    </form>
+
+    <div class="auth-switch">
+      Đã có tài khoản?
+      <button type="button" onclick="renderAuthPanel('login')">
+        Đăng nhập
+      </button>
+    </div>
+  `;
+}
+
+function bindAuthForms() {
+  const studentForm = $("studentLoginForm");
+  const teacherForm = $("teacherLoginForm");
+  const registerForm = $("studentRegisterForm");
+
+  if (studentForm) {
+    studentForm.addEventListener("submit", loginStudent);
+  }
+
+  if (teacherForm) {
+    teacherForm.addEventListener("submit", loginTeacher);
+  }
+
+  if (registerForm) {
+    registerForm.addEventListener("submit", registerStudent);
+  }
+}
+
+
+/* =========================================================
+   5. STUDENT REGISTRATION
 ========================================================= */
 
 async function registerStudent(event) {
-  if (event) event.preventDefault();
+  event.preventDefault();
 
-  const fullName =
-    $("registerName")?.value.trim() ||
-    $("studentRegisterName")?.value.trim();
+  clearMessage();
 
-  const email =
-    $("registerEmail")?.value.trim() ||
-    $("studentRegisterEmail")?.value.trim();
+  const name = $("registerName")?.value.trim();
+  const email = $("registerEmail")?.value.trim().toLowerCase();
+  const password = $("registerPassword")?.value;
+  const confirmPassword = $("registerConfirmPassword")?.value;
 
-  const password =
-    $("registerPassword")?.value ||
-    $("studentRegisterPassword")?.value;
+  const button = event.submitter;
 
-  if (!fullName || !email || !password) {
-    showMessage("Vui lòng nhập đầy đủ thông tin.", "warning");
+  if (!name || !email || !password) {
+    showMessage("Vui lòng điền đầy đủ thông tin.");
     return;
   }
 
   if (password.length < 6) {
-    showMessage("Mật khẩu phải có ít nhất 6 ký tự.", "warning");
+    showMessage("Mật khẩu cần có ít nhất 6 ký tự.");
     return;
   }
+
+  if (password !== confirmPassword) {
+    showMessage("Hai mật khẩu không trùng khớp.");
+    return;
+  }
+
+  setButtonLoading(button, true, "Đăng ký tài khoản");
 
   try {
     const { data, error } = await supabaseClient.auth.signUp({
@@ -168,184 +451,182 @@ async function registerStudent(event) {
       password,
       options: {
         data: {
-          full_name: fullName
+          full_name: name
         }
       }
     });
 
     if (error) throw error;
 
-    if (data.user) {
-      const { error: profileError } = await supabaseClient
-        .from("profiles")
-        .upsert({
-          id: data.user.id,
-          full_name: fullName,
-          email,
-          role: "student",
-          approval_status: "pending"
-        });
-
-      if (profileError) {
-        console.error("Profile creation:", profileError);
-      }
+    if (!data.user) {
+      throw new Error("Không thể tạo tài khoản. Vui lòng thử lại.");
     }
 
-    showMessage(
-      "Đăng ký thành công! Tài khoản đang chờ giáo viên phê duyệt.",
-      "success"
-    );
-
-    closeAuthModal();
-
-  } catch (error) {
-    console.error(error);
-    showMessage(friendlyError(error), "error");
-  }
-}
-
-
-/* =========================================================
-   5. AUTHENTICATION - STUDENT LOGIN
-========================================================= */
-
-async function studentLogin(event) {
-  if (event) event.preventDefault();
-
-  const email =
-    $("loginEmail")?.value.trim() ||
-    $("studentLoginEmail")?.value.trim();
-
-  const password =
-    $("loginPassword")?.value ||
-    $("studentLoginPassword")?.value;
-
-  if (!email || !password) {
-    showMessage("Vui lòng nhập email và mật khẩu.", "warning");
-    return;
-  }
-
-  try {
-    const { data, error } = await supabaseClient.auth.signInWithPassword({
-      email,
-      password
-    });
-
-    if (error) throw error;
-
-    await loadUserProfile(data.user.id);
-
-  } catch (error) {
-    console.error(error);
-    showMessage(friendlyError(error), "error");
-  }
-}
-
-
-/* =========================================================
-   6. AUTHENTICATION - TEACHER LOGIN
-========================================================= */
-
-async function teacherLogin(event) {
-  if (event) event.preventDefault();
-
-  const email =
-    $("teacherEmail")?.value.trim() ||
-    $("teacherLoginEmail")?.value.trim();
-
-  const password =
-    $("teacherPassword")?.value ||
-    $("teacherLoginPassword")?.value;
-
-  if (!email || !password) {
-    showMessage("Vui lòng nhập email và mật khẩu.", "warning");
-    return;
-  }
-
-  try {
-    const { data, error } = await supabaseClient.auth.signInWithPassword({
-      email,
-      password
-    });
-
-    if (error) throw error;
-
-    await loadUserProfile(data.user.id);
-
-    if (
-      !currentProfile ||
-      !["teacher", "admin"].includes(currentProfile.role)
-    ) {
-      await supabaseClient.auth.signOut();
-      currentProfile = null;
-
+    if (!data.session) {
       showMessage(
-        "Tài khoản này không có quyền truy cập khu vực giáo viên.",
-        "error"
+        "Đăng ký thành công! Hãy kiểm tra email để xác nhận tài khoản. Sau đó chờ giáo viên duyệt.",
+        "success"
       );
+    } else {
+      showMessage(
+        "Đăng ký thành công! Tài khoản đang chờ giáo viên phê duyệt.",
+        "success"
+      );
+
+      await supabaseClient.auth.signOut();
     }
 
+    event.target.reset();
+
   } catch (error) {
-    console.error(error);
-    showMessage(friendlyError(error), "error");
+    showMessage(friendlyError(error));
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Đăng ký tài khoản";
+    }
   }
 }
 
 
 /* =========================================================
-   7. LOAD USER PROFILE
+   6. LOGIN
 ========================================================= */
 
-async function loadUserProfile(userId) {
-  const { data, error } = await supabaseClient
+async function loginStudent(event) {
+  event.preventDefault();
+
+  clearMessage();
+
+  const email = $("studentLoginEmail")?.value.trim().toLowerCase();
+  const password = $("studentLoginPassword")?.value;
+
+  const button = event.submitter;
+
+  setButtonLoading(button, true, "Đăng nhập học viên");
+
+  try {
+    const { data, error } = await supabaseClient.auth.signInWithPassword({
+      email,
+      password
+    });
+
+    if (error) throw error;
+
+    await loadUserProfile(data.user, "student");
+
+  } catch (error) {
+    showMessage(friendlyError(error));
+
+    await supabaseClient.auth.signOut();
+
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Đăng nhập học viên";
+    }
+  }
+}
+
+async function loginTeacher(event) {
+  event.preventDefault();
+
+  clearMessage();
+
+  const email = $("teacherLoginEmail")?.value.trim().toLowerCase();
+  const password = $("teacherLoginPassword")?.value;
+
+  const button = event.submitter;
+
+  setButtonLoading(button, true, "Đăng nhập giáo viên");
+
+  try {
+    const { data, error } = await supabaseClient.auth.signInWithPassword({
+      email,
+      password
+    });
+
+    if (error) throw error;
+
+    await loadUserProfile(data.user, "teacher");
+
+  } catch (error) {
+    showMessage(friendlyError(error));
+
+    await supabaseClient.auth.signOut();
+
+  } finally {
+    if (button) {
+      button.disabled = false;
+      button.textContent = "Đăng nhập giáo viên";
+    }
+  }
+}
+
+
+/* =========================================================
+   7. LOAD PROFILE
+========================================================= */
+
+async function loadUserProfile(user, expectedRole = null) {
+  const { data: profile, error } = await supabaseClient
     .from("profiles")
     .select("*")
-    .eq("id", userId)
+    .eq("id", user.id)
     .single();
 
-  if (error) {
-    console.error(error);
-    showMessage("Không thể tải thông tin tài khoản.", "error");
-    return;
+  if (error || !profile) {
+    throw new Error(
+      "Không tìm thấy hồ sơ người dùng. Vui lòng liên hệ giáo viên quản trị."
+    );
   }
 
-  currentProfile = data;
+  currentUser = user;
+  currentProfile = profile;
 
-  if (data.role === "student") {
-    if (data.approval_status !== "approved") {
+  const role = String(profile.role || "").toLowerCase();
+
+  if (expectedRole === "teacher" && !["teacher", "admin"].includes(role)) {
+    throw new Error("Tài khoản này không có quyền truy cập khu vực giáo viên.");
+  }
+
+  if (expectedRole === "student" && role !== "student") {
+    throw new Error("Vui lòng sử dụng mục đăng nhập phù hợp với tài khoản.");
+  }
+
+  if (role === "student") {
+    const status = String(profile.approval_status || "").toLowerCase();
+
+    if (status !== "approved") {
       await supabaseClient.auth.signOut();
 
-      if (data.approval_status === "rejected") {
-        showMessage("Tài khoản của bạn chưa được phê duyệt.", "error");
-      } else {
-        showMessage(
-          "Tài khoản đang chờ giáo viên phê duyệt.",
-          "warning"
-        );
+      currentUser = null;
+      currentProfile = null;
+
+      if (status === "rejected") {
+        throw new Error("Tài khoản của bạn chưa được chấp thuận.");
       }
 
-      currentProfile = null;
-      return;
+      throw new Error("Tài khoản đang chờ giáo viên phê duyệt.");
     }
 
-    openStudentDashboard(data);
+    closeAuthModal();
+    await openStudentDashboard();
     return;
   }
 
-  if (["teacher", "admin"].includes(data.role)) {
-    openTeacherDashboard(data);
+  if (["teacher", "admin"].includes(role)) {
+    closeAuthModal();
+    await openTeacherDashboard();
     return;
   }
 
-  await supabaseClient.auth.signOut();
-  currentProfile = null;
-
-  showMessage("Tài khoản không có quyền truy cập.", "error");
+  throw new Error("Tài khoản chưa được cấp quyền truy cập.");
 }
 
 
 /* =========================================================
-   8. RESTORE EXISTING SESSION
+   8. SESSION RESTORE
 ========================================================= */
 
 async function checkExistingSession() {
@@ -354,427 +635,157 @@ async function checkExistingSession() {
 
     if (error) throw error;
 
-    const session = data.session;
+    if (!data.session?.user) return;
 
-    if (session?.user) {
-      await loadUserProfile(session.user.id);
-    }
+    await loadUserProfile(data.session.user);
 
   } catch (error) {
     console.error("Session error:", error);
+
+    await supabaseClient.auth.signOut();
+
+    currentUser = null;
+    currentProfile = null;
   }
 }
 
 
 /* =========================================================
-   9. AUTH MODAL
-========================================================= */
-
-function openAuthModal(type = "login") {
-  const modal = $("authModal");
-
-  if (modal) {
-    modal.style.display = "flex";
-    modal.classList.add("active");
-  }
-
-  if (type === "register") {
-    showRegisterForm();
-  } else if (type === "teacher") {
-    showTeacherLoginForm();
-  } else {
-    showLoginForm();
-  }
-}
-
-function closeAuthModal() {
-  const modal = $("authModal");
-
-  if (modal) {
-    modal.style.display = "none";
-    modal.classList.remove("active");
-  }
-}
-
-function showLoginForm() {
-  toggleAuthForms("loginForm");
-}
-
-function showRegisterForm() {
-  toggleAuthForms("registerForm");
-}
-
-function showTeacherLoginForm() {
-  toggleAuthForms("teacherLoginForm");
-}
-
-function toggleAuthForms(activeId) {
-  const ids = [
-    "loginForm",
-    "registerForm",
-    "teacherLoginForm"
-  ];
-
-  ids.forEach(id => {
-    const element = $(id);
-    if (element) {
-      element.style.display = id === activeId ? "block" : "none";
-    }
-  });
-}
-
-
-/* =========================================================
-   10. HIDE PUBLIC PAGE / RESTORE PUBLIC PAGE
+   9. DASHBOARD BASE
 ========================================================= */
 
 function hidePublicPage() {
-  ["header", "main", "footer", "pageGlow"].forEach(id => {
-    const element = $(id);
-    if (element) element.style.display = "none";
-  });
-
-  const modal = $("authModal");
-  if (modal) modal.style.display = "none";
+  document.body.classList.add("dashboard-mode");
 }
 
 function restorePublicPage() {
-  ["header", "main", "footer", "pageGlow"].forEach(id => {
-    const element = $(id);
-    if (element) element.style.display = "";
-  });
+  document.body.classList.remove("dashboard-mode");
 
-  document.querySelectorAll(".app-dashboard").forEach(element => {
-    element.remove();
-  });
+  const dashboard = $("appDashboard");
+
+  if (dashboard) dashboard.remove();
+
+  document.body.style.overflow = "";
 }
 
-
-/* =========================================================
-   11. DASHBOARD STYLES
-========================================================= */
-
-function addDashboardStyles() {
-  if ($("dashboardStyles")) return;
-
-  const style = document.createElement("style");
-  style.id = "dashboardStyles";
-
-  style.textContent = `
-    .app-dashboard {
-      position:fixed;
-      inset:0;
-      z-index:10000;
-      display:flex;
-      background:#100b25;
-      color:#fff;
-      font-family:Arial,sans-serif;
-      overflow:hidden;
-    }
-
-    .app-sidebar {
-      width:250px;
-      min-width:250px;
-      background:#191331;
-      padding:24px 16px;
-      overflow-y:auto;
-      border-right:1px solid #ffffff18;
-    }
-
-    .app-logo {
-      color:#d2b5ff;
-      font-size:20px;
-      font-weight:bold;
-      margin-bottom:30px;
-    }
-
-    .app-menu button {
-      width:100%;
-      display:block;
-      text-align:left;
-      padding:13px 15px;
-      margin:5px 0;
-      border:0;
-      border-radius:10px;
-      color:#e7dcff;
-      background:transparent;
-      cursor:pointer;
-      font-size:14px;
-    }
-
-    .app-menu button:hover,
-    .app-menu button.active {
-      background:#7049b9;
-      color:white;
-    }
-
-    .app-main {
-      flex:1;
-      min-width:0;
-      overflow-y:auto;
-      padding:30px;
-    }
-
-    .app-topbar {
-      display:flex;
-      align-items:center;
-      justify-content:space-between;
-      gap:15px;
-      margin-bottom:28px;
-      flex-wrap:wrap;
-    }
-
-    .app-panel {
-      background:#211a3b;
-      border:1px solid #ffffff16;
-      border-radius:16px;
-      padding:22px;
-      margin-bottom:20px;
-    }
-
-    .app-grid {
-      display:grid;
-      grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
-      gap:16px;
-      margin-bottom:24px;
-    }
-
-    .app-stat {
-      background:#211a3b;
-      padding:22px;
-      border-radius:15px;
-      border:1px solid #ffffff18;
-    }
-
-    .app-stat strong {
-      display:block;
-      font-size:28px;
-      color:#d2b5ff;
-      margin-top:10px;
-    }
-
-    .app-btn {
-      border:0;
-      border-radius:9px;
-      padding:10px 16px;
-      cursor:pointer;
-      background:#8e65d9;
-      color:white;
-      margin:3px;
-    }
-
-    .app-btn:hover {
-      filter:brightness(1.15);
-    }
-
-    .app-btn.danger {
-      background:#b94360;
-    }
-
-    .app-btn.success {
-      background:#268b6b;
-    }
-
-    .app-input,
-    .app-select,
-    .app-textarea {
-      width:100%;
-      box-sizing:border-box;
-      padding:12px;
-      margin:7px 0 15px;
-      border-radius:8px;
-      border:1px solid #594b79;
-      background:#151027;
-      color:white;
-    }
-
-    .app-table-wrap {
-      width:100%;
-      overflow-x:auto;
-    }
-
-    .app-table {
-      width:100%;
-      border-collapse:collapse;
-      min-width:600px;
-    }
-
-    .app-table th,
-    .app-table td {
-      padding:13px;
-      text-align:left;
-      border-bottom:1px solid #ffffff18;
-    }
-
-    .app-table th {
-      color:#d2b5ff;
-    }
-
-    .app-empty {
-      padding:25px;
-      text-align:center;
-      color:#b9aecf;
-    }
-
-    .app-modal {
-      position:fixed;
-      inset:0;
-      z-index:10001;
-      background:#0009;
-      display:flex;
-      align-items:center;
-      justify-content:center;
-      padding:15px;
-    }
-
-    .app-modal-content {
-      width:100%;
-      max-width:520px;
-      max-height:90vh;
-      overflow-y:auto;
-      background:#211a3b;
-      border:1px solid #ffffff22;
-      border-radius:18px;
-      padding:25px;
-    }
-
-    @media(max-width:800px) {
-      .app-sidebar {
-        width:190px;
-        min-width:190px;
-        padding:15px 9px;
-      }
-
-      .app-main {
-        padding:18px;
-      }
-    }
-
-    @media(max-width:560px) {
-      .app-dashboard {
-        flex-direction:column;
-      }
-
-      .app-sidebar {
-        width:auto;
-        min-width:0;
-        max-height:190px;
-        padding:12px;
-      }
-
-      .app-logo {
-        margin-bottom:10px;
-      }
-
-      .app-menu {
-        display:grid;
-        grid-template-columns:repeat(2,minmax(0,1fr));
-        gap:3px;
-      }
-
-      .app-menu button {
-        padding:9px;
-        font-size:12px;
-      }
-
-      .app-main {
-        padding:14px;
-      }
-    }
-  `;
-
-  document.head.appendChild(style);
-}
-
-
-/* =========================================================
-   12. CREATE DASHBOARD LAYOUT
-========================================================= */
-
-function createDashboard(profile, isTeacher) {
-  document.querySelectorAll(".app-dashboard").forEach(el => el.remove());
-
-  addDashboardStyles();
+function createDashboard(role) {
   hidePublicPage();
 
-  const dashboard = document.createElement("div");
-  dashboard.className = "app-dashboard";
-  dashboard.id = "appDashboard";
+  let dashboard = $("appDashboard");
 
-  const menuItems = isTeacher
+  if (dashboard) dashboard.remove();
+
+  const teacher = role === "teacher";
+
+  const menuItems = teacher
     ? [
-        ["overview", "🏠 Tổng quan"],
-        ["students", "👩‍🎓 Quản lý học sinh"],
-        ["courses", "📚 Khóa học"],
-        ["classes", "🏫 Lớp học"],
-        ["schedules", "📅 Lịch học"],
-        ["assignments", "📝 Bài tập"],
-        ["tests", "📋 Bài kiểm tra"],
-        ["materials", "📂 Tài liệu"],
-        ["submissions", "📥 Bài nộp"],
-        ["settings", "⚙️ Cài đặt"]
+        ["overview", "⌂", "Tổng quan"],
+        ["students", "♙", "Quản lý học viên"],
+        ["courses", "▤", "Khóa học"],
+        ["classes", "▣", "Lớp học"],
+        ["schedules", "◷", "Lịch học"],
+        ["assignments", "✎", "Bài tập"],
+        ["materials", "▧", "Tài liệu"],
+        ["submissions", "✓", "Bài nộp"],
+        ["settings", "⚙", "Tài khoản"]
       ]
     : [
-        ["overview", "🏠 Trang chủ"],
-        ["courses", "📚 Khóa học"],
-        ["classes", "🏫 Lớp học"],
-        ["schedules", "📅 Lịch học"],
-        ["assignments", "📝 Bài tập"],
-        ["tests", "📋 Bài kiểm tra"],
-        ["materials", "📂 Tài liệu"],
-        ["settings", "⚙️ Tài khoản"]
+        ["overview", "⌂", "Tổng quan"],
+        ["mycourses", "▤", "Khóa học của tôi"],
+        ["myschedules", "◷", "Lịch học"],
+        ["assignments", "✎", "Bài tập"],
+        ["materials", "▧", "Tài liệu"],
+        ["settings", "⚙", "Tài khoản"]
       ];
+
+  dashboard = document.createElement("div");
+  dashboard.id = "appDashboard";
+  dashboard.className = "app-dashboard";
 
   dashboard.innerHTML = `
     <aside class="app-sidebar">
-      <div class="app-logo">QUYNH HANZII WORLD</div>
 
-      <div class="app-menu">
-        ${menuItems.map(([key, label]) => `
+      <a href="#" class="brand">
+        <div class="brand-symbol">琼</div>
+
+        <div class="brand-text">
+          <strong>QUYNH HANZII WORLD</strong>
+          <small>LEARNING MANAGEMENT</small>
+        </div>
+      </a>
+
+      <nav class="app-sidebar-menu">
+
+        ${menuItems.map(item => `
           <button
             type="button"
-            data-page="${key}"
-            onclick="navigateDashboard('${key}')">
-            ${label}
+            data-page="${item[0]}"
+            onclick="navigateDashboard('${item[0]}')"
+            class="${item[0] === "overview" ? "active" : ""}"
+          >
+            <span>${item[1]}</span>
+            ${item[2]}
           </button>
         `).join("")}
 
-        <button type="button" onclick="handleLogout()">
-          🚪 Đăng xuất
+      </nav>
+
+      <div class="app-sidebar-bottom">
+        <button
+          type="button"
+          class="app-btn danger"
+          onclick="logout()"
+          style="width:100%"
+        >
+          ↪ Đăng xuất
         </button>
       </div>
+
     </aside>
 
     <main class="app-main">
-      <div class="app-topbar">
+
+      <header class="app-topbar">
+
         <div>
-          <h2 id="dashboardTitle">Tổng quan</h2>
-          <div style="color:#b9aecf">
-            Xin chào, ${escapeHTML(profile.full_name || "Bạn")}!
+          <h1 id="dashboardTitle">Tổng quan</h1>
+          <p id="dashboardSubtitle">Chào mừng đến với không gian học tập.</p>
+        </div>
+
+        <div class="app-user-info">
+
+          <div>
+            <strong>${escapeHTML(currentProfile?.full_name || "Người dùng")}</strong>
+            <p style="font-size:10px;color:#b6accd">
+              ${teacher ? "Giáo viên" : "Học viên"}
+            </p>
           </div>
+
+          <div class="app-avatar">
+            ${escapeHTML((currentProfile?.full_name || "Q").charAt(0).toUpperCase())}
+          </div>
+
         </div>
 
-        <div>
-          ${isTeacher ? "👩‍🏫 Giáo viên" : "🎓 Học sinh"}
-        </div>
-      </div>
+      </header>
 
-      <div id="dashboardContent"></div>
+      <section id="dashboardContent"></section>
+
     </main>
   `;
 
   document.body.appendChild(dashboard);
+
+  currentDashboardPage = "overview";
 }
 
 
 /* =========================================================
-   13. OPEN TEACHER DASHBOARD
+   10. OPEN DASHBOARDS
 ========================================================= */
 
-async function openTeacherDashboard(profile) {
-  currentProfile = profile;
-
-  createDashboard(profile, true);
+async function openTeacherDashboard() {
+  createDashboard("teacher");
 
   await Promise.all([
     loadStudents(),
@@ -783,677 +794,335 @@ async function openTeacherDashboard(profile) {
     loadSchedules()
   ]);
 
-  navigateDashboard("overview");
+  await renderDashboardPage("overview");
+}
+
+async function openStudentDashboard() {
+  createDashboard("student");
+
+  await loadStudentData();
+
+  await renderDashboardPage("overview");
 }
 
 
 /* =========================================================
-   14. OPEN STUDENT DASHBOARD
+   11. DASHBOARD NAVIGATION
 ========================================================= */
 
-async function openStudentDashboard(profile) {
-  currentProfile = profile;
+async function navigateDashboard(page) {
+  currentDashboardPage = page;
 
-  createDashboard(profile, false);
-
-  await loadStudentDashboard(profile);
-
-  navigateDashboard("overview");
-}
-
-async function loadStudentDashboard(profile) {
-  // Dữ liệu học sinh được tải theo từng mục khi mở trang.
-  return true;
-}
-
-
-/* =========================================================
-   15. NAVIGATION
-========================================================= */
-
-function navigateDashboard(page) {
-  activeDashboardPage = page;
-
-  document.querySelectorAll(".app-menu button[data-page]").forEach(btn => {
-    btn.classList.toggle("active", btn.dataset.page === page);
+  document.querySelectorAll(".app-sidebar-menu button").forEach(button => {
+    button.classList.toggle(
+      "active",
+      button.dataset.page === page
+    );
   });
 
+  await renderDashboardPage(page);
+}
+
+async function renderDashboardPage(page) {
   const titles = {
-    overview: "Tổng quan",
-    students: "Quản lý học sinh",
-    courses: "Quản lý khóa học",
-    classes: "Quản lý lớp học",
-    schedules: "Lịch học",
-    assignments: "Bài tập",
-    tests: "Bài kiểm tra",
-    materials: "Tài liệu học tập",
-    submissions: "Bài học sinh đã nộp",
-    settings: "Cài đặt tài khoản"
+    overview: ["Tổng quan", "Chào mừng đến với QUYNH HANZII WORLD."],
+    students: ["Quản lý học viên", "Theo dõi và phê duyệt tài khoản học viên."],
+    courses: ["Quản lý khóa học", "Tạo và quản lý các khóa học tiếng Trung."],
+    classes: ["Quản lý lớp học", "Tổ chức lớp và danh sách thành viên."],
+    schedules: ["Lịch học", "Quản lý lịch học của các lớp."],
+    mycourses: ["Khóa học của tôi", "Các khóa học bạn đang tham gia."],
+    myschedules: ["Lịch học của tôi", "Theo dõi thời gian học tập."],
+    assignments: ["Bài tập", "Khu vực bài tập học tập."],
+    materials: ["Tài liệu", "Khu vực tài liệu học tập."],
+    submissions: ["Bài nộp", "Theo dõi bài làm của học viên."],
+    settings: ["Tài khoản", "Thông tin cá nhân và bảo mật."]
   };
 
-  setText("dashboardTitle", titles[page] || "QUYNH HANZII WORLD");
+  const title = titles[page] || titles.overview;
+
+  setText("dashboardTitle", title[0]);
+  setText("dashboardSubtitle", title[1]);
 
   const content = $("dashboardContent");
+
   if (!content) return;
 
-  switch (page) {
-    case "overview":
-      renderOverview();
-      break;
+  content.innerHTML = `<div class="app-empty">Đang tải dữ liệu...</div>`;
 
-    case "students":
-      renderStudents();
-      break;
+  try {
+    switch (page) {
+      case "overview":
+        content.innerHTML = isTeacher()
+          ? renderTeacherOverview()
+          : renderStudentOverview();
+        break;
 
-    case "courses":
-      renderCourses();
-      break;
+      case "students":
+        content.innerHTML = renderStudentsPage();
+        break;
 
-    case "classes":
-      renderClasses();
-      break;
+      case "courses":
+        content.innerHTML = renderCoursesPage();
+        break;
 
-    case "schedules":
-      renderSchedules();
-      break;
+      case "classes":
+        content.innerHTML = renderClassesPage();
+        break;
 
-    case "assignments":
-      renderPlaceholder("Bài tập");
-      break;
+      case "schedules":
+        content.innerHTML = renderSchedulesPage();
+        break;
 
-    case "tests":
-      renderPlaceholder("Bài kiểm tra");
-      break;
+      case "mycourses":
+        content.innerHTML = renderStudentCoursesPage();
+        break;
 
-    case "materials":
-      renderPlaceholder("Tài liệu học tập");
-      break;
+      case "myschedules":
+        content.innerHTML = renderStudentSchedulesPage();
+        break;
 
-    case "submissions":
-      renderPlaceholder("Bài học sinh đã nộp");
-      break;
+      case "assignments":
+        content.innerHTML = renderComingSoon("Bài tập");
+        break;
 
-    case "settings":
-      renderSettings();
-      break;
+      case "materials":
+        content.innerHTML = renderComingSoon("Tài liệu học tập");
+        break;
 
-    default:
-      renderOverview();
-  }
-}
+      case "submissions":
+        content.innerHTML = renderComingSoon("Bài nộp");
+        break;
 
+      case "settings":
+        content.innerHTML = renderSettingsPage();
+        break;
 
-/* =========================================================
-   16. OVERVIEW
-========================================================= */
+      default:
+        content.innerHTML = renderComingSoon("Nội dung");
+    }
 
-function renderOverview() {
-  const content = $("dashboardContent");
-  if (!content) return;
-
-  const isTeacher = ["teacher", "admin"].includes(currentProfile?.role);
-
-  if (!isTeacher) {
+  } catch (error) {
     content.innerHTML = `
-      <div class="app-panel">
-        <h3>🌸 Chào mừng đến với QUYNH HANZII WORLD!</h3>
-        <p>Chúc bạn có những giờ học tiếng Trung thật hiệu quả.</p>
-      </div>
-
-      <div class="app-panel">
-        <h3>📚 Khóa học của tôi</h3>
-        <div id="studentCourseList" class="app-empty">
-          Chưa có thông tin khóa học.
-        </div>
-      </div>
-
-      <div class="app-panel">
-        <h3>📅 Lịch học sắp tới</h3>
-        <div id="studentScheduleList" class="app-empty">
-          Chưa có lịch học.
-        </div>
+      <div class="app-notice">
+        ${escapeHTML(friendlyError(error))}
       </div>
     `;
-
-    loadStudentCourses();
-    loadStudentSchedules();
-    return;
   }
-
-  content.innerHTML = `
-    <div class="app-grid">
-      <div class="app-stat">
-        Tổng học sinh
-        <strong id="studentTotal">${allStudents.length}</strong>
-      </div>
-
-      <div class="app-stat">
-        Chờ phê duyệt
-        <strong id="studentPending">${allStudents.filter(s => s.approval_status === "pending").length}</strong>
-      </div>
-
-      <div class="app-stat">
-        Khóa học
-        <strong>${allCourses.length}</strong>
-      </div>
-
-      <div class="app-stat">
-        Lớp học
-        <strong>${allClasses.length}</strong>
-      </div>
-    </div>
-
-    <div class="app-panel">
-      <h3>✨ Chào mừng giáo viên!</h3>
-      <p>Quản lý học sinh, khóa học, lớp học và lịch học tại đây.</p>
-    </div>
-
-    <div class="app-panel">
-      <h3>👩‍🎓 Học sinh mới đăng ký</h3>
-      <div id="recentStudents"></div>
-    </div>
-  `;
-
-  renderRecentStudents();
-}
-
-function updateStudentCounts() {
-  const count = status =>
-    allStudents.filter(student => student.approval_status === status).length;
-
-  setText("studentTotal", allStudents.length);
-  setText("studentPending", count("pending"));
-}
-
-function renderRecentStudents() {
-  const target = $("recentStudents");
-  if (!target) return;
-
-  const recent = [...allStudents]
-    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
-    .slice(0, 5);
-
-  if (!recent.length) {
-    target.innerHTML = `<div class="app-empty">Chưa có học sinh đăng ký.</div>`;
-    return;
-  }
-
-  target.innerHTML = recent.map(student => `
-    <div style="padding:12px 0;border-bottom:1px solid #ffffff18">
-      <strong>${escapeHTML(student.full_name)}</strong>
-      <div style="color:#b9aecf;font-size:13px">
-        ${escapeHTML(student.email)}
-      </div>
-    </div>
-  `).join("");
 }
 
 
 /* =========================================================
-   17. LOAD STUDENTS
+   12. LOAD TEACHER DATA
 ========================================================= */
 
 async function loadStudents() {
-  if (!["teacher", "admin"].includes(currentProfile?.role)) return;
-
   const { data, error } = await supabaseClient
     .from("profiles")
     .select("*")
     .eq("role", "student")
     .order("created_at", { ascending: false });
 
-  if (error) {
-    console.error("Load students:", error);
-    return;
-  }
+  if (error) throw error;
 
   allStudents = data || [];
-
-  updateStudentCounts();
-
-  if (activeDashboardPage === "students") renderStudents();
-  if (activeDashboardPage === "overview") renderOverview();
 }
-
-
-/* =========================================================
-   18. STUDENT MANAGEMENT
-========================================================= */
-
-function renderStudents() {
-  const content = $("dashboardContent");
-  if (!content) return;
-
-  const filtered = allStudents.filter(student =>
-    currentStudentFilter === "all"
-      ? true
-      : student.approval_status === currentStudentFilter
-  );
-
-  content.innerHTML = `
-    <div class="app-panel">
-      <h3>👩‍🎓 Danh sách học sinh</h3>
-
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:15px 0">
-        <button class="app-btn" onclick="filterStudents('pending')">Chờ duyệt</button>
-        <button class="app-btn" onclick="filterStudents('approved')">Đã duyệt</button>
-        <button class="app-btn" onclick="filterStudents('rejected')">Từ chối</button>
-        <button class="app-btn" onclick="filterStudents('all')">Tất cả</button>
-      </div>
-
-      <div class="app-table-wrap">
-        <table class="app-table">
-          <thead>
-            <tr>
-              <th>Họ tên</th>
-              <th>Email</th>
-              <th>Trạng thái</th>
-              <th>Ngày đăng ký</th>
-              <th>Thao tác</th>
-            </tr>
-          </thead>
-
-          <tbody>
-            ${filtered.map(student => `
-              <tr>
-                <td>${escapeHTML(student.full_name)}</td>
-                <td>${escapeHTML(student.email)}</td>
-                <td>${escapeHTML(student.approval_status)}</td>
-                <td>${formatDate(student.created_at)}</td>
-                <td>
-                  ${student.approval_status !== "approved"
-                    ? `<button class="app-btn success" onclick="updateStudentStatus('${student.id}','approved')">Duyệt</button>`
-                    : ""}
-                  ${student.approval_status !== "rejected"
-                    ? `<button class="app-btn danger" onclick="updateStudentStatus('${student.id}','rejected')">Từ chối</button>`
-                    : ""}
-                </td>
-              </tr>
-            `).join("")}
-          </tbody>
-        </table>
-      </div>
-
-      ${filtered.length ? "" : `<div class="app-empty">Không có học sinh trong danh sách này.</div>`}
-    </div>
-  `;
-}
-
-function filterStudents(status) {
-  currentStudentFilter = status;
-  renderStudents();
-}
-
-async function updateStudentStatus(studentId, status) {
-  if (!confirm("Bạn có chắc chắn muốn thay đổi trạng thái học sinh?")) {
-    return;
-  }
-
-  const { error } = await supabaseClient
-    .from("profiles")
-    .update({ approval_status: status })
-    .eq("id", studentId);
-
-  if (error) {
-    showMessage(friendlyError(error), "error");
-    return;
-  }
-
-  showMessage("Đã cập nhật trạng thái học sinh.", "success");
-
-  await loadStudents();
-}
-
-
-/* =========================================================
-   19. LOAD COURSES
-========================================================= */
 
 async function loadCourses() {
-  if (!currentProfile) return;
-
   const { data, error } = await supabaseClient
     .from("courses")
     .select("*")
     .order("created_at", { ascending: false });
 
-  if (error) {
-    console.error("Load courses:", error);
-    return;
-  }
+  if (error) throw error;
 
   allCourses = data || [];
-
-  if (activeDashboardPage === "courses") renderCourses();
 }
-
-function renderCourses() {
-  const content = $("dashboardContent");
-  if (!content) return;
-
-  const isTeacher = ["teacher", "admin"].includes(currentProfile?.role);
-
-  content.innerHTML = `
-    <div class="app-panel">
-      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
-        <h3>📚 Danh sách khóa học</h3>
-
-        ${isTeacher
-          ? `<button class="app-btn" onclick="openCourseForm()">＋ Thêm khóa học</button>`
-          : ""}
-      </div>
-
-      <div class="app-grid" style="margin-top:20px">
-        ${allCourses.map(course => `
-          <div class="app-panel">
-            <h3>${escapeHTML(course.name)}</h3>
-            <p>${escapeHTML(course.description || "Chưa có mô tả.")}</p>
-            <p>Trình độ: ${escapeHTML(course.level || "Chưa xác định")}</p>
-
-            ${isTeacher ? `
-              <button class="app-btn" onclick="openCourseForm('${course.id}')">Sửa</button>
-              <button class="app-btn danger" onclick="deleteCourse('${course.id}')">Xóa</button>
-            ` : ""}
-          </div>
-        `).join("")}
-      </div>
-
-      ${allCourses.length ? "" : `<div class="app-empty">Chưa có khóa học.</div>`}
-    </div>
-  `;
-}
-
-
-/* =========================================================
-   20. COURSE FORM
-========================================================= */
-
-function openCourseForm(courseId = null) {
-  const course = allCourses.find(item => item.id === courseId);
-
-  showAppModal(`
-    <h3>${course ? "Sửa khóa học" : "Thêm khóa học mới"}</h3>
-
-    <form onsubmit="saveCourse(event,'${courseId || ""}')">
-      <label>Tên khóa học</label>
-      <input class="app-input" id="courseName" required
-        value="${escapeHTML(course?.name || "")}">
-
-      <label>Mô tả</label>
-      <textarea class="app-textarea" id="courseDescription">${escapeHTML(course?.description || "")}</textarea>
-
-      <label>Trình độ</label>
-      <select class="app-select" id="courseLevel">
-        ${["HSK1", "HSK2", "HSK3", "HSK4", "HSK5", "HSK6", "Khác"].map(level => `
-          <option value="${level}" ${course?.level === level ? "selected" : ""}>${level}</option>
-        `).join("")}
-      </select>
-
-      <button class="app-btn" type="submit">Lưu khóa học</button>
-      <button class="app-btn danger" type="button" onclick="closeAppModal()">Hủy</button>
-    </form>
-  `);
-}
-
-async function saveCourse(event, courseId) {
-  event.preventDefault();
-
-  const payload = {
-    name: $("courseName").value.trim(),
-    description: $("courseDescription").value.trim(),
-    level: $("courseLevel").value,
-    teacher_id: currentProfile.id,
-    status: "active",
-    updated_at: new Date().toISOString()
-  };
-
-  if (!payload.name) {
-    showMessage("Vui lòng nhập tên khóa học.", "warning");
-    return;
-  }
-
-  let result;
-
-  if (courseId) {
-    result = await supabaseClient
-      .from("courses")
-      .update(payload)
-      .eq("id", courseId);
-  } else {
-    result = await supabaseClient
-      .from("courses")
-      .insert(payload);
-  }
-
-  if (result.error) {
-    showMessage(friendlyError(result.error), "error");
-    return;
-  }
-
-  closeAppModal();
-  showMessage("Đã lưu khóa học.", "success");
-
-  await loadCourses();
-  renderCourses();
-}
-
-async function deleteCourse(courseId) {
-  if (!confirm("Bạn có chắc chắn muốn xóa khóa học này?")) return;
-
-  const { error } = await supabaseClient
-    .from("courses")
-    .delete()
-    .eq("id", courseId);
-
-  if (error) {
-    showMessage(friendlyError(error), "error");
-    return;
-  }
-
-  showMessage("Đã xóa khóa học.", "success");
-
-  await loadCourses();
-  renderCourses();
-}
-
-
-/* =========================================================
-   21. LOAD CLASSES
-========================================================= */
 
 async function loadClasses() {
-  if (!currentProfile) return;
-
   const { data, error } = await supabaseClient
     .from("classes")
     .select("*")
     .order("created_at", { ascending: false });
 
-  if (error) {
-    console.error("Load classes:", error);
-    return;
-  }
+  if (error) throw error;
 
   allClasses = data || [];
+}
 
-  if (activeDashboardPage === "classes") renderClasses();
+async function loadSchedules() {
+  const { data, error } = await supabaseClient
+    .from("class_schedules")
+    .select("*")
+    .order("study_date", { ascending: true });
+
+  if (error) throw error;
+
+  allSchedules = data || [];
 }
 
 
 /* =========================================================
-   22. CLASS MANAGEMENT
+   13. LOAD STUDENT DATA
 ========================================================= */
 
-function renderClasses() {
-  const content = $("dashboardContent");
-  if (!content) return;
+async function loadStudentData() {
+  const { data: memberships, error } = await supabaseClient
+    .from("class_students")
+    .select("class_id")
+    .eq("student_id", currentUser.id);
 
-  const isTeacher = ["teacher", "admin"].includes(currentProfile?.role);
+  if (error) throw error;
 
-  content.innerHTML = `
-    <div class="app-panel">
-      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
-        <h3>🏫 Danh sách lớp học</h3>
+  studentClassIds = [...new Set(
+    (memberships || []).map(item => item.class_id)
+  )];
 
-        ${isTeacher
-          ? `<button class="app-btn" onclick="openClassForm()">＋ Thêm lớp học</button>`
-          : ""}
+  if (studentClassIds.length === 0) {
+    allClasses = [];
+    allCourses = [];
+    allSchedules = [];
+    return;
+  }
+
+  const { data: classes, error: classError } = await supabaseClient
+    .from("classes")
+    .select("*")
+    .in("id", studentClassIds);
+
+  if (classError) throw classError;
+
+  allClasses = classes || [];
+
+  const courseIds = [...new Set(
+    allClasses.map(item => item.course_id).filter(Boolean)
+  )];
+
+  if (courseIds.length > 0) {
+    const { data: courses, error: courseError } = await supabaseClient
+      .from("courses")
+      .select("*")
+      .in("id", courseIds);
+
+    if (courseError) throw courseError;
+
+    allCourses = courses || [];
+  } else {
+    allCourses = [];
+  }
+
+  const { data: schedules, error: scheduleError } = await supabaseClient
+    .from("class_schedules")
+    .select("*")
+    .in("class_id", studentClassIds)
+    .order("study_date", { ascending: true });
+
+  if (scheduleError) throw scheduleError;
+
+  allSchedules = schedules || [];
+}
+
+
+/* =========================================================
+   14. TEACHER OVERVIEW
+========================================================= */
+
+function renderTeacherOverview() {
+  const pending = allStudents.filter(
+    item => item.approval_status === "pending"
+  ).length;
+
+  const approved = allStudents.filter(
+    item => item.approval_status === "approved"
+  ).length;
+
+  return `
+    <div class="app-grid">
+
+      <div class="app-stat">
+        <span>Tổng học viên</span>
+        <strong>${allStudents.length}</strong>
+        <small>Học viên đã đăng ký</small>
       </div>
 
-      ${allClasses.map(cls => {
-        const course = allCourses.find(c => c.id === cls.course_id);
+      <div class="app-stat">
+        <span>Chờ phê duyệt</span>
+        <strong>${pending}</strong>
+        <small>Tài khoản đang chờ</small>
+      </div>
 
-        return `
-          <div class="app-panel">
-            <h3>${escapeHTML(cls.name)}</h3>
-            <p>${escapeHTML(cls.description || "Chưa có mô tả.")}</p>
-            <p>Khóa học: ${escapeHTML(course?.name || "Chưa liên kết")}</p>
+      <div class="app-stat">
+        <span>Đã phê duyệt</span>
+        <strong>${approved}</strong>
+        <small>Học viên được truy cập</small>
+      </div>
 
-            <button class="app-btn" onclick="viewClassStudents('${cls.id}')">
-              👩‍🎓 Học sinh trong lớp
-            </button>
+      <div class="app-stat">
+        <span>Khóa học</span>
+        <strong>${allCourses.length}</strong>
+        <small>Khóa học hiện có</small>
+      </div>
 
-            ${isTeacher ? `
-              <button class="app-btn" onclick="openClassForm('${cls.id}')">Sửa lớp</button>
-              <button class="app-btn danger" onclick="deleteClass('${cls.id}')">Xóa lớp</button>
-            ` : ""}
-          </div>
-        `;
-      }).join("")}
+    </div>
 
-      ${allClasses.length ? "" : `<div class="app-empty">Chưa có lớp học.</div>`}
+    <div class="app-content-grid">
+
+      <div class="app-panel">
+        <h2>✦ Quản lý nhanh</h2>
+
+        <div class="app-actions">
+          <button class="app-btn primary" onclick="navigateDashboard('students')">
+            Duyệt học viên
+          </button>
+
+          <button class="app-btn" onclick="navigateDashboard('courses')">
+            Thêm khóa học
+          </button>
+
+          <button class="app-btn" onclick="navigateDashboard('classes')">
+            Tạo lớp học
+          </button>
+
+          <button class="app-btn" onclick="navigateDashboard('schedules')">
+            Tạo lịch học
+          </button>
+        </div>
+      </div>
+
+      <div class="app-panel">
+        <h2>✦ Thông tin hệ thống</h2>
+
+        <p style="color:#b6accd;font-size:12px;line-height:2">
+          QUYNH HANZII WORLD<br>
+          Hệ thống quản lý học tập trực tuyến.<br>
+          Giáo viên có thể quản lý học viên, khóa học,
+          lớp học và lịch học tại đây.
+        </p>
+      </div>
+
+    </div>
+
+    <div class="app-panel" style="margin-top:20px">
+      <h2>Học viên đăng ký gần đây</h2>
+      ${renderRecentStudents()}
     </div>
   `;
 }
 
-function openClassForm(classId = null) {
-  const cls = allClasses.find(item => item.id === classId);
+function renderRecentStudents() {
+  const students = allStudents.slice(0, 5);
 
-  showAppModal(`
-    <h3>${cls ? "Sửa lớp học" : "Tạo lớp học mới"}</h3>
-
-    <form onsubmit="saveClass(event,'${classId || ""}')">
-      <label>Tên lớp</label>
-      <input class="app-input" id="className" required
-        value="${escapeHTML(cls?.name || "")}">
-
-      <label>Mô tả</label>
-      <textarea class="app-textarea" id="classDescription">${escapeHTML(cls?.description || "")}</textarea>
-
-      <label>Khóa học</label>
-      <select class="app-select" id="classCourse">
-        <option value="">-- Chọn khóa học --</option>
-        ${allCourses.map(course => `
-          <option value="${course.id}" ${cls?.course_id === course.id ? "selected" : ""}>
-            ${escapeHTML(course.name)}
-          </option>
-        `).join("")}
-      </select>
-
-      <button class="app-btn" type="submit">Lưu lớp học</button>
-      <button class="app-btn danger" type="button" onclick="closeAppModal()">Hủy</button>
-    </form>
-  `);
-}
-
-async function saveClass(event, classId) {
-  event.preventDefault();
-
-  const payload = {
-    name: $("className").value.trim(),
-    description: $("classDescription").value.trim(),
-    course_id: $("classCourse").value || null,
-    teacher_id: currentProfile.id,
-    status: "active"
-  };
-
-  if (!payload.name) {
-    showMessage("Vui lòng nhập tên lớp.", "warning");
-    return;
+  if (!students.length) {
+    return `<div class="app-empty">Chưa có học viên đăng ký.</div>`;
   }
 
-  let result;
-
-  if (classId) {
-    result = await supabaseClient
-      .from("classes")
-      .update(payload)
-      .eq("id", classId);
-  } else {
-    result = await supabaseClient
-      .from("classes")
-      .insert(payload);
-  }
-
-  if (result.error) {
-    showMessage(friendlyError(result.error), "error");
-    return;
-  }
-
-  closeAppModal();
-  showMessage("Đã lưu lớp học.", "success");
-
-  await loadClasses();
-  renderClasses();
-}
-
-async function deleteClass(classId) {
-  if (!confirm("Bạn có chắc chắn muốn xóa lớp học này?")) return;
-
-  const { error } = await supabaseClient
-    .from("classes")
-    .delete()
-    .eq("id", classId);
-
-  if (error) {
-    showMessage(friendlyError(error), "error");
-    return;
-  }
-
-  showMessage("Đã xóa lớp học.", "success");
-
-  await loadClasses();
-  renderClasses();
-}
-
-
-/* =========================================================
-   23. CLASS STUDENTS
-========================================================= */
-
-async function viewClassStudents(classId) {
-  const cls = allClasses.find(item => item.id === classId);
-
-  const { data: members, error } = await supabaseClient
-    .from("class_students")
-    .select("id, student_id, joined_at")
-    .eq("class_id", classId);
-
-  if (error) {
-    showMessage(friendlyError(error), "error");
-    return;
-  }
-
-  const studentIds = (members || []).map(item => item.student_id);
-
-  const students = allStudents.filter(student =>
-    studentIds.includes(student.id)
-  );
-
-  showAppModal(`
-    <h3>👩‍🎓 Học sinh - ${escapeHTML(cls?.name || "")}</h3>
-
-    <button class="app-btn" onclick="openAddStudentToClass('${classId}')">
-      ＋ Thêm học sinh
-    </button>
-
+  return `
     <div class="app-table-wrap">
       <table class="app-table">
         <thead>
           <tr>
             <th>Họ tên</th>
             <th>Email</th>
-            <th>Thao tác</th>
+            <th>Trạng thái</th>
           </tr>
         </thead>
 
@@ -1462,433 +1131,1324 @@ async function viewClassStudents(classId) {
             <tr>
               <td>${escapeHTML(student.full_name)}</td>
               <td>${escapeHTML(student.email)}</td>
-              <td>
-                <button class="app-btn danger"
-                  onclick="removeStudentFromClass('${classId}','${student.id}')">
-                  Xóa khỏi lớp
-                </button>
-              </td>
+              <td>${statusBadge(student.approval_status)}</td>
             </tr>
           `).join("")}
         </tbody>
       </table>
     </div>
-
-    ${students.length ? "" : `<div class="app-empty">Lớp chưa có học sinh.</div>`}
-  `);
-}
-
-function openAddStudentToClass(classId) {
-  const approvedStudents = allStudents.filter(student =>
-    student.approval_status === "approved"
-  );
-
-  showAppModal(`
-    <h3>＋ Thêm học sinh vào lớp</h3>
-
-    <form onsubmit="addStudentToClass(event,'${classId}')">
-      <label>Chọn học sinh</label>
-
-      <select class="app-select" id="addStudentSelect" required>
-        <option value="">-- Chọn học sinh --</option>
-
-        ${approvedStudents.map(student => `
-          <option value="${student.id}">
-            ${escapeHTML(student.full_name)} - ${escapeHTML(student.email)}
-          </option>
-        `).join("")}
-      </select>
-
-      <button class="app-btn" type="submit">Thêm vào lớp</button>
-      <button class="app-btn danger" type="button" onclick="closeAppModal()">Hủy</button>
-    </form>
-  `);
-}
-
-async function addStudentToClass(event, classId) {
-  event.preventDefault();
-
-  const studentId = $("addStudentSelect").value;
-
-  if (!studentId) {
-    showMessage("Vui lòng chọn học sinh.", "warning");
-    return;
-  }
-
-  const { error } = await supabaseClient
-    .from("class_students")
-    .insert({
-      class_id: classId,
-      student_id: studentId
-    });
-
-  if (error) {
-    showMessage(friendlyError(error), "error");
-    return;
-  }
-
-  showMessage("Đã thêm học sinh vào lớp.", "success");
-
-  await viewClassStudents(classId);
-}
-
-async function removeStudentFromClass(classId, studentId) {
-  if (!confirm("Bạn muốn xóa học sinh này khỏi lớp?")) return;
-
-  const { error } = await supabaseClient
-    .from("class_students")
-    .delete()
-    .eq("class_id", classId)
-    .eq("student_id", studentId);
-
-  if (error) {
-    showMessage(friendlyError(error), "error");
-    return;
-  }
-
-  showMessage("Đã xóa học sinh khỏi lớp.", "success");
-
-  await viewClassStudents(classId);
+  `;
 }
 
 
 /* =========================================================
-   24. LOAD SCHEDULES
+   15. STUDENT OVERVIEW
 ========================================================= */
 
-async function loadSchedules() {
-  if (!currentProfile) return;
+function renderStudentOverview() {
+  const nextSchedule = allSchedules.find(schedule => {
+    return !schedule.study_date ||
+      new Date(schedule.study_date) >= new Date(new Date().toDateString());
+  });
 
-  const { data, error } = await supabaseClient
-    .from("class_schedules")
-    .select("*")
-    .order("study_date", { ascending: true });
+  return `
+    <div class="app-grid">
 
-  if (error) {
-    console.error("Load schedules:", error);
-    return;
-  }
-
-  allSchedules = data || [];
-
-  if (activeDashboardPage === "schedules") renderSchedules();
-}
-
-
-/* =========================================================
-   25. SCHEDULE MANAGEMENT
-========================================================= */
-
-function renderSchedules() {
-  const content = $("dashboardContent");
-  if (!content) return;
-
-  const isTeacher = ["teacher", "admin"].includes(currentProfile?.role);
-
-  content.innerHTML = `
-    <div class="app-panel">
-      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
-        <h3>📅 Lịch học</h3>
-
-        ${isTeacher
-          ? `<button class="app-btn" onclick="openScheduleForm()">＋ Thêm lịch học</button>`
-          : ""}
+      <div class="app-stat">
+        <span>Lớp học</span>
+        <strong>${allClasses.length}</strong>
+        <small>Lớp đang tham gia</small>
       </div>
 
-      ${allSchedules.map(schedule => {
-        const cls = allClasses.find(c => c.id === schedule.class_id);
+      <div class="app-stat">
+        <span>Khóa học</span>
+        <strong>${allCourses.length}</strong>
+        <small>Khóa học của bạn</small>
+      </div>
 
-        return `
-          <div class="app-panel">
-            <h3>${escapeHTML(schedule.title || cls?.name || "Lịch học")}</h3>
-            <p>Ngày học: ${formatDate(schedule.study_date)}</p>
-            <p>Thời gian: ${escapeHTML(schedule.start_time || "")} - ${escapeHTML(schedule.end_time || "")}</p>
-            <p>Hình thức: ${escapeHTML(schedule.learning_mode || "Chưa xác định")}</p>
+      <div class="app-stat">
+        <span>Lịch học</span>
+        <strong>${allSchedules.length}</strong>
+        <small>Lịch đã được tạo</small>
+      </div>
 
-            ${schedule.meeting_url ? `
-              <a href="${escapeHTML(schedule.meeting_url)}" target="_blank" rel="noopener noreferrer">
-                Tham gia buổi học
-              </a>
-            ` : ""}
+      <div class="app-stat">
+        <span>Trạng thái</span>
+        <strong style="font-size:18px">Đang học</strong>
+        <small>Tài khoản đã phê duyệt</small>
+      </div>
 
-            ${isTeacher ? `
-              <button class="app-btn" onclick="openScheduleForm('${schedule.id}')">Sửa</button>
-              <button class="app-btn danger" onclick="deleteSchedule('${schedule.id}')">Xóa</button>
-            ` : ""}
-          </div>
-        `;
-      }).join("")}
+    </div>
 
-      ${allSchedules.length ? "" : `<div class="app-empty">Chưa có lịch học.</div>`}
+    <div class="app-content-grid">
+
+      <div class="app-panel">
+        <h2>Chào mừng bạn!</h2>
+
+        <p style="color:#b6accd;font-size:12px;line-height:2">
+          Chúc bạn có những giờ học thật hiệu quả
+          tại QUYNH HANZII WORLD.
+        </p>
+
+        <div class="app-actions" style="margin-top:18px">
+          <button class="app-btn primary" onclick="navigateDashboard('mycourses')">
+            Khóa học của tôi
+          </button>
+
+          <button class="app-btn" onclick="navigateDashboard('myschedules')">
+            Xem lịch học
+          </button>
+        </div>
+      </div>
+
+      <div class="app-panel">
+        <h2>Lịch học tiếp theo</h2>
+
+        ${
+          nextSchedule
+            ? `
+              <p style="color:#b6accd;font-size:12px;line-height:2">
+                ${escapeHTML(nextSchedule.title || "Buổi học")}<br>
+                Ngày: ${formatDate(nextSchedule.study_date)}<br>
+                Giờ: ${formatTime(nextSchedule.start_time)}
+              </p>
+            `
+            : `<div class="app-empty">Chưa có lịch học sắp tới.</div>`
+        }
+      </div>
+
     </div>
   `;
 }
 
-function openScheduleForm(scheduleId = null) {
-  const schedule = allSchedules.find(item => item.id === scheduleId);
 
-  showAppModal(`
-    <h3>${schedule ? "Sửa lịch học" : "Thêm lịch học"}</h3>
+/* =========================================================
+   16. STATUS BADGE
+========================================================= */
 
-    <form onsubmit="saveSchedule(event,'${scheduleId || ""}')">
-      <label>Lớp học</label>
-      <select class="app-select" id="scheduleClass" required>
-        <option value="">-- Chọn lớp --</option>
-        ${allClasses.map(cls => `
-          <option value="${cls.id}" ${schedule?.class_id === cls.id ? "selected" : ""}>
-            ${escapeHTML(cls.name)}
-          </option>
-        `).join("")}
-      </select>
+function statusBadge(status) {
+  const value = String(status || "pending").toLowerCase();
 
-      <label>Tiêu đề lịch học</label>
-      <input class="app-input" id="scheduleTitle"
-        value="${escapeHTML(schedule?.title || "")}">
-
-      <label>Ngày học</label>
-      <input class="app-input" type="date" id="scheduleDate"
-        value="${escapeHTML(schedule?.study_date || "")}" required>
-
-      <label>Giờ bắt đầu</label>
-      <input class="app-input" type="time" id="scheduleStart"
-        value="${escapeHTML(schedule?.start_time || "")}" required>
-
-      <label>Giờ kết thúc</label>
-      <input class="app-input" type="time" id="scheduleEnd"
-        value="${escapeHTML(schedule?.end_time || "")}" required>
-
-      <label>Hình thức học</label>
-      <select class="app-select" id="scheduleMode">
-        <option value="Online" ${schedule?.learning_mode === "Online" ? "selected" : ""}>Online</option>
-        <option value="Offline" ${schedule?.learning_mode === "Offline" ? "selected" : ""}>Offline</option>
-      </select>
-
-      <label>Link phòng học</label>
-      <input class="app-input" id="scheduleMeeting"
-        value="${escapeHTML(schedule?.meeting_url || "")}">
-
-      <label>Địa điểm</label>
-      <input class="app-input" id="scheduleLocation"
-        value="${escapeHTML(schedule?.location || "")}">
-
-      <label>Ghi chú</label>
-      <textarea class="app-textarea" id="scheduleNotes">${escapeHTML(schedule?.notes || "")}</textarea>
-
-      <button class="app-btn" type="submit">Lưu lịch học</button>
-      <button class="app-btn danger" type="button" onclick="closeAppModal()">Hủy</button>
-    </form>
-  `);
-}
-
-async function saveSchedule(event, scheduleId) {
-  event.preventDefault();
-
-  const payload = {
-    class_id: $("scheduleClass").value,
-    teacher_id: currentProfile.id,
-    title: $("scheduleTitle").value.trim(),
-    study_date: $("scheduleDate").value,
-    start_time: $("scheduleStart").value,
-    end_time: $("scheduleEnd").value,
-    learning_mode: $("scheduleMode").value,
-    meeting_url: $("scheduleMeeting").value.trim(),
-    location: $("scheduleLocation").value.trim(),
-    notes: $("scheduleNotes").value.trim()
+  const labels = {
+    pending: "Chờ duyệt",
+    approved: "Đã duyệt",
+    rejected: "Từ chối",
+    active: "Đang hoạt động",
+    inactive: "Ngừng hoạt động"
   };
 
-  if (!payload.class_id || !payload.study_date) {
-    showMessage("Vui lòng nhập đầy đủ thông tin bắt buộc.", "warning");
+  const label = labels[value] || value;
+
+  return `
+    <span class="app-badge ${escapeHTML(value)}">
+      ${escapeHTML(label)}
+    </span>
+  `;
+}
+
+
+/* =========================================================
+   17. STUDENT MANAGEMENT
+========================================================= */
+
+function renderStudentsPage() {
+  return `
+    <div class="app-panel">
+
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:15px;flex-wrap:wrap">
+        <h2>Danh sách học viên</h2>
+
+        <button class="app-btn" onclick="refreshStudents()">
+          ↻ Làm mới
+        </button>
+      </div>
+
+      <div class="app-actions">
+        <input
+          id="studentSearch"
+          class="app-input"
+          placeholder="Tìm theo tên hoặc email..."
+          oninput="filterStudents()"
+          style="max-width:320px"
+        >
+
+        <select
+          id="studentStatusFilter"
+          class="app-select"
+          onchange="filterStudents()"
+          style="max-width:190px"
+        >
+          <option value="all">Tất cả trạng thái</option>
+          <option value="pending">Chờ duyệt</option>
+          <option value="approved">Đã duyệt</option>
+          <option value="rejected">Đã từ chối</option>
+        </select>
+      </div>
+
+      <div id="studentsTable">
+        ${renderStudentsTable(allStudents)}
+      </div>
+
+    </div>
+  `;
+}
+
+function renderStudentsTable(students) {
+  if (!students.length) {
+    return `<div class="app-empty">Không tìm thấy học viên.</div>`;
+  }
+
+  return `
+    <div class="app-table-wrap">
+      <table class="app-table">
+
+        <thead>
+          <tr>
+            <th>Họ và tên</th>
+            <th>Email</th>
+            <th>Ngày đăng ký</th>
+            <th>Trạng thái</th>
+            <th>Thao tác</th>
+          </tr>
+        </thead>
+
+        <tbody>
+
+          ${students.map(student => `
+            <tr>
+              <td>${escapeHTML(student.full_name)}</td>
+              <td>${escapeHTML(student.email)}</td>
+              <td>${formatDate(student.created_at)}</td>
+              <td>${statusBadge(student.approval_status)}</td>
+
+              <td>
+                ${
+                  student.approval_status !== "approved"
+                    ? `
+                      <button
+                        class="app-btn success"
+                        onclick="updateStudentStatus('${student.id}','approved')"
+                      >
+                        Duyệt
+                      </button>
+                    `
+                    : ""
+                }
+
+                ${
+                  student.approval_status !== "rejected"
+                    ? `
+                      <button
+                        class="app-btn danger"
+                        onclick="updateStudentStatus('${student.id}','rejected')"
+                      >
+                        Từ chối
+                      </button>
+                    `
+                    : ""
+                }
+              </td>
+            </tr>
+          `).join("")}
+
+        </tbody>
+      </table>
+    </div>
+  `;
+}
+
+function filterStudents() {
+  const keyword = $("studentSearch")?.value.toLowerCase() || "";
+  const status = $("studentStatusFilter")?.value || "all";
+
+  const filtered = allStudents.filter(student => {
+    const matchesKeyword =
+      String(student.full_name || "").toLowerCase().includes(keyword) ||
+      String(student.email || "").toLowerCase().includes(keyword);
+
+    const matchesStatus =
+      status === "all" || student.approval_status === status;
+
+    return matchesKeyword && matchesStatus;
+  });
+
+  const table = $("studentsTable");
+
+  if (table) {
+    table.innerHTML = renderStudentsTable(filtered);
+  }
+}
+
+async function refreshStudents() {
+  try {
+    await loadStudents();
+    await renderDashboardPage("students");
+  } catch (error) {
+    alert(friendlyError(error));
+  }
+}
+
+async function updateStudentStatus(studentId, status) {
+  if (!isTeacher()) return;
+
+  const action = status === "approved" ? "phê duyệt" : "từ chối";
+
+  if (!confirm(`Bạn có chắc chắn muốn ${action} học viên này?`)) {
     return;
   }
 
-  let result;
+  try {
+    const { error } = await supabaseClient
+      .from("profiles")
+      .update({
+        approval_status: status,
+        updated_at: new Date().toISOString()
+      })
+      .eq("id", studentId)
+      .eq("role", "student");
 
-  if (scheduleId) {
-    result = await supabaseClient
-      .from("class_schedules")
-      .update(payload)
-      .eq("id", scheduleId);
-  } else {
-    result = await supabaseClient
-      .from("class_schedules")
-      .insert(payload);
+    if (error) throw error;
+
+    await loadStudents();
+    await renderDashboardPage("students");
+
+  } catch (error) {
+    alert(friendlyError(error));
+  }
+}
+
+
+/* =========================================================
+   18. COURSE MANAGEMENT
+========================================================= */
+
+function renderCoursesPage() {
+  return `
+    <div class="app-panel">
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap">
+        <h2>Danh sách khóa học</h2>
+
+        <button class="app-btn primary" onclick="showCourseForm()">
+          + Thêm khóa học
+        </button>
+      </div>
+
+      <div id="coursesTable">
+        ${renderCoursesTable(allCourses)}
+      </div>
+
+    </div>
+  `;
+}
+
+function renderCoursesTable(courses) {
+  if (!courses.length) {
+    return `<div class="app-empty">Chưa có khóa học. Hãy tạo khóa học đầu tiên.</div>`;
   }
 
-  if (result.error) {
-    showMessage(friendlyError(result.error), "error");
+  return `
+    <div class="app-table-wrap">
+      <table class="app-table">
+
+        <thead>
+          <tr>
+            <th>Tên khóa học</th>
+            <th>Trình độ</th>
+            <th>Mô tả</th>
+            <th>Trạng thái</th>
+            <th>Thao tác</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          ${courses.map(course => `
+            <tr>
+              <td>${escapeHTML(course.name)}</td>
+              <td>${escapeHTML(course.level || "—")}</td>
+              <td>${escapeHTML(course.description || "—")}</td>
+              <td>${statusBadge(course.status)}</td>
+
+              <td>
+                <button
+                  class="app-btn"
+                  onclick="showCourseForm('${course.id}')"
+                >
+                  Sửa
+                </button>
+
+                <button
+                  class="app-btn danger"
+                  onclick="deleteCourse('${course.id}')"
+                >
+                  Xóa
+                </button>
+              </td>
+            </tr>
+          `).join("")}
+        </tbody>
+
+      </table>
+    </div>
+  `;
+}
+
+function showCourseForm(courseId = null) {
+  const course = allCourses.find(item => item.id === courseId);
+
+  showAppModal(
+    course ? "Chỉnh sửa khóa học" : "Thêm khóa học",
+    `
+      <form id="courseForm" class="app-form-grid">
+
+        <div class="app-form-field full">
+          <label>Tên khóa học</label>
+          <input
+            class="app-input"
+            name="name"
+            value="${escapeHTML(course?.name || "")}"
+            required
+          >
+        </div>
+
+        <div class="app-form-field">
+          <label>Trình độ</label>
+          <select class="app-select" name="level">
+            ${["HSK 1", "HSK 2", "HSK 3", "HSK 4", "HSK 5", "HSK 6", "Khác"]
+              .map(level => `
+                <option value="${level}" ${course?.level === level ? "selected" : ""}>
+                  ${level}
+                </option>
+              `).join("")}
+          </select>
+        </div>
+
+        <div class="app-form-field">
+          <label>Trạng thái</label>
+          <select class="app-select" name="status">
+            <option value="active" ${course?.status === "active" ? "selected" : ""}>
+              Đang hoạt động
+            </option>
+            <option value="inactive" ${course?.status === "inactive" ? "selected" : ""}>
+              Ngừng hoạt động
+            </option>
+          </select>
+        </div>
+
+        <div class="app-form-field full">
+          <label>Mô tả khóa học</label>
+          <textarea class="app-textarea" name="description">${escapeHTML(course?.description || "")}</textarea>
+        </div>
+
+        <div class="app-form-field full">
+          <button class="app-btn primary" type="submit">
+            Lưu khóa học
+          </button>
+        </div>
+
+      </form>
+    `,
+    async () => {
+      const form = $("courseForm");
+
+      if (!form.reportValidity()) return;
+
+      const values = Object.fromEntries(new FormData(form).entries());
+
+      const payload = {
+        name: values.name.trim(),
+        level: values.level,
+        description: values.description.trim(),
+        status: values.status,
+        teacher_id: course?.teacher_id || currentUser.id,
+        updated_at: new Date().toISOString()
+      };
+
+      try {
+        let result;
+
+        if (courseId) {
+          result = await supabaseClient
+            .from("courses")
+            .update(payload)
+            .eq("id", courseId);
+        } else {
+          result = await supabaseClient
+            .from("courses")
+            .insert(payload);
+        }
+
+        if (result.error) throw result.error;
+
+        closeAppModal();
+
+        await loadCourses();
+        await renderDashboardPage("courses");
+
+      } catch (error) {
+        alert(friendlyError(error));
+      }
+    }
+  );
+}
+
+async function deleteCourse(courseId) {
+  if (!confirm("Bạn có chắc chắn muốn xóa khóa học này?")) return;
+
+  try {
+    const { error } = await supabaseClient
+      .from("courses")
+      .delete()
+      .eq("id", courseId);
+
+    if (error) throw error;
+
+    await loadCourses();
+    await renderDashboardPage("courses");
+
+  } catch (error) {
+    alert(friendlyError(error));
+  }
+}
+
+
+/* =========================================================
+   19. CLASS MANAGEMENT
+========================================================= */
+
+function renderClassesPage() {
+  return `
+    <div class="app-panel">
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap">
+        <h2>Danh sách lớp học</h2>
+
+        <button class="app-btn primary" onclick="showClassForm()">
+          + Thêm lớp học
+        </button>
+      </div>
+
+      <div id="classesTable">
+        ${renderClassesTable(allClasses)}
+      </div>
+
+    </div>
+  `;
+}
+
+function renderClassesTable(classes) {
+  if (!classes.length) {
+    return `<div class="app-empty">Chưa có lớp học nào.</div>`;
+  }
+
+  return `
+    <div class="app-table-wrap">
+      <table class="app-table">
+
+        <thead>
+          <tr>
+            <th>Tên lớp</th>
+            <th>Khóa học</th>
+            <th>Mô tả</th>
+            <th>Trạng thái</th>
+            <th>Thao tác</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          ${classes.map(item => {
+            const course = allCourses.find(c => c.id === item.course_id);
+
+            return `
+              <tr>
+                <td>${escapeHTML(item.name)}</td>
+                <td>${escapeHTML(course?.name || "—")}</td>
+                <td>${escapeHTML(item.description || "—")}</td>
+                <td>${statusBadge(item.status)}</td>
+
+                <td>
+                  <button class="app-btn" onclick="showClassForm('${item.id}')">
+                    Sửa
+                  </button>
+
+                  <button class="app-btn" onclick="showClassMembers('${item.id}')">
+                    Học viên
+                  </button>
+
+                  <button class="app-btn danger" onclick="deleteClass('${item.id}')">
+                    Xóa
+                  </button>
+                </td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+
+      </table>
+    </div>
+  `;
+}
+
+function showClassForm(classId = null) {
+  const item = allClasses.find(c => c.id === classId);
+
+  showAppModal(
+    item ? "Chỉnh sửa lớp học" : "Tạo lớp học",
+    `
+      <form id="classForm" class="app-form-grid">
+
+        <div class="app-form-field full">
+          <label>Tên lớp học</label>
+          <input
+            class="app-input"
+            name="name"
+            value="${escapeHTML(item?.name || "")}"
+            required
+          >
+        </div>
+
+        <div class="app-form-field full">
+          <label>Khóa học</label>
+          <select class="app-select" name="course_id">
+            <option value="">Chưa chọn khóa học</option>
+
+            ${allCourses.map(course => `
+              <option
+                value="${course.id}"
+                ${item?.course_id === course.id ? "selected" : ""}
+              >
+                ${escapeHTML(course.name)}
+              </option>
+            `).join("")}
+          </select>
+        </div>
+
+        <div class="app-form-field">
+          <label>Trạng thái</label>
+          <select class="app-select" name="status">
+            <option value="active" ${item?.status === "active" ? "selected" : ""}>
+              Đang hoạt động
+            </option>
+            <option value="inactive" ${item?.status === "inactive" ? "selected" : ""}>
+              Ngừng hoạt động
+            </option>
+          </select>
+        </div>
+
+        <div class="app-form-field full">
+          <label>Mô tả</label>
+          <textarea class="app-textarea" name="description">${escapeHTML(item?.description || "")}</textarea>
+        </div>
+
+        <div class="app-form-field full">
+          <button class="app-btn primary" type="submit">
+            Lưu lớp học
+          </button>
+        </div>
+
+      </form>
+    `,
+    async () => {
+      const form = $("classForm");
+
+      if (!form.reportValidity()) return;
+
+      const values = Object.fromEntries(new FormData(form).entries());
+
+      const payload = {
+        name: values.name.trim(),
+        description: values.description.trim(),
+        course_id: values.course_id || null,
+        status: values.status,
+        teacher_id: item?.teacher_id || currentUser.id
+      };
+
+      try {
+        let result;
+
+        if (classId) {
+          result = await supabaseClient
+            .from("classes")
+            .update(payload)
+            .eq("id", classId);
+        } else {
+          result = await supabaseClient
+            .from("classes")
+            .insert(payload);
+        }
+
+        if (result.error) throw result.error;
+
+        closeAppModal();
+
+        await loadClasses();
+        await renderDashboardPage("classes");
+
+      } catch (error) {
+        alert(friendlyError(error));
+      }
+    }
+  );
+}
+
+async function deleteClass(classId) {
+  if (!confirm("Bạn có chắc chắn muốn xóa lớp học này?")) return;
+
+  try {
+    const { error } = await supabaseClient
+      .from("classes")
+      .delete()
+      .eq("id", classId);
+
+    if (error) throw error;
+
+    await loadClasses();
+    await renderDashboardPage("classes");
+
+  } catch (error) {
+    alert(friendlyError(error));
+  }
+}
+
+
+/* =========================================================
+   20. CLASS MEMBERS
+========================================================= */
+
+async function showClassMembers(classId) {
+  const classItem = allClasses.find(item => item.id === classId);
+
+  if (!classItem) return;
+
+  try {
+    const { data: memberships, error } = await supabaseClient
+      .from("class_students")
+      .select("*")
+      .eq("class_id", classId);
+
+    if (error) throw error;
+
+    const memberIds = (memberships || []).map(item => item.student_id);
+
+    const members = allStudents.filter(student =>
+      memberIds.includes(student.id)
+    );
+
+    const availableStudents = allStudents.filter(student =>
+      student.approval_status === "approved" &&
+      !memberIds.includes(student.id)
+    );
+
+    showAppModal(
+      "Học viên lớp " + classItem.name,
+      `
+        <div class="app-panel" style="margin-bottom:18px">
+          <h3>Thêm học viên vào lớp</h3>
+
+          ${
+            availableStudents.length
+              ? `
+                <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+                  <select class="app-select" id="addStudentSelect" style="flex:1;min-width:180px">
+                    ${availableStudents.map(student => `
+                      <option value="${student.id}">
+                        ${escapeHTML(student.full_name)} — ${escapeHTML(student.email)}
+                      </option>
+                    `).join("")}
+                  </select>
+
+                  <button class="app-btn primary" onclick="addStudentToClass('${classId}')">
+                    + Thêm
+                  </button>
+                </div>
+              `
+              : `<p style="margin-top:10px;color:#b6accd;font-size:12px">Không có học viên đã duyệt nào chưa tham gia lớp.</p>`
+          }
+        </div>
+
+        <div class="app-panel">
+          <h3>Danh sách thành viên (${members.length})</h3>
+
+          ${
+            members.length
+              ? `
+                <div class="app-table-wrap" style="margin-top:12px">
+                  <table class="app-table">
+                    <thead>
+                      <tr>
+                        <th>Họ tên</th>
+                        <th>Email</th>
+                        <th>Thao tác</th>
+                      </tr>
+                    </thead>
+
+                    <tbody>
+                      ${members.map(student => `
+                        <tr>
+                          <td>${escapeHTML(student.full_name)}</td>
+                          <td>${escapeHTML(student.email)}</td>
+                          <td>
+                            <button
+                              class="app-btn danger"
+                              onclick="removeStudentFromClass('${classId}','${student.id}')"
+                            >
+                              Xóa khỏi lớp
+                            </button>
+                          </td>
+                        </tr>
+                      `).join("")}
+                    </tbody>
+                  </table>
+                </div>
+              `
+              : `<div class="app-empty">Lớp học chưa có học viên.</div>`
+          }
+        </div>
+      `
+    );
+
+  } catch (error) {
+    alert(friendlyError(error));
+  }
+}
+
+async function addStudentToClass(classId) {
+  const studentId = $("addStudentSelect")?.value;
+
+  if (!studentId) {
+    alert("Vui lòng chọn học viên.");
     return;
   }
 
-  closeAppModal();
-  showMessage("Đã lưu lịch học.", "success");
+  try {
+    const { data: existing, error: checkError } = await supabaseClient
+      .from("class_students")
+      .select("id")
+      .eq("class_id", classId)
+      .eq("student_id", studentId)
+      .maybeSingle();
 
-  await loadSchedules();
-  renderSchedules();
+    if (checkError) throw checkError;
+
+    if (existing) {
+      alert("Học viên đã có trong lớp.");
+      return;
+    }
+
+    const { error } = await supabaseClient
+      .from("class_students")
+      .insert({
+        class_id: classId,
+        student_id: studentId
+      });
+
+    if (error) throw error;
+
+    await showClassMembers(classId);
+
+  } catch (error) {
+    alert(friendlyError(error));
+  }
+}
+
+async function removeStudentFromClass(classId, studentId) {
+  if (!confirm("Bạn có chắc chắn muốn xóa học viên khỏi lớp?")) return;
+
+  try {
+    const { error } = await supabaseClient
+      .from("class_students")
+      .delete()
+      .eq("class_id", classId)
+      .eq("student_id", studentId);
+
+    if (error) throw error;
+
+    await showClassMembers(classId);
+
+  } catch (error) {
+    alert(friendlyError(error));
+  }
+}
+
+
+/* =========================================================
+   21. SCHEDULE MANAGEMENT
+========================================================= */
+
+function renderSchedulesPage() {
+  return `
+    <div class="app-panel">
+
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:15px;flex-wrap:wrap">
+        <h2>Danh sách lịch học</h2>
+
+        <button class="app-btn primary" onclick="showScheduleForm()">
+          + Thêm lịch học
+        </button>
+      </div>
+
+      ${renderSchedulesTable(allSchedules)}
+
+    </div>
+  `;
+}
+
+function renderSchedulesTable(schedules) {
+  if (!schedules.length) {
+    return `<div class="app-empty">Chưa có lịch học nào.</div>`;
+  }
+
+  return `
+    <div class="app-table-wrap">
+      <table class="app-table">
+
+        <thead>
+          <tr>
+            <th>Buổi học</th>
+            <th>Lớp</th>
+            <th>Ngày</th>
+            <th>Thời gian</th>
+            <th>Hình thức</th>
+            <th>Thao tác</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          ${schedules.map(schedule => {
+            const classItem = allClasses.find(c => c.id === schedule.class_id);
+
+            return `
+              <tr>
+                <td>${escapeHTML(schedule.title)}</td>
+                <td>${escapeHTML(classItem?.name || "—")}</td>
+                <td>${formatDate(schedule.study_date)}</td>
+                <td>
+                  ${formatTime(schedule.start_time)}
+                  -
+                  ${formatTime(schedule.end_time)}
+                </td>
+                <td>${escapeHTML(schedule.learning_mode || "—")}</td>
+
+                <td>
+                  <button class="app-btn" onclick="showScheduleForm('${schedule.id}')">
+                    Sửa
+                  </button>
+
+                  <button class="app-btn danger" onclick="deleteSchedule('${schedule.id}')">
+                    Xóa
+                  </button>
+                </td>
+              </tr>
+            `;
+          }).join("")}
+        </tbody>
+
+      </table>
+    </div>
+  `;
+}
+
+function showScheduleForm(scheduleId = null) {
+  const schedule = allSchedules.find(item => item.id === scheduleId);
+
+  showAppModal(
+    schedule ? "Chỉnh sửa lịch học" : "Tạo lịch học",
+    `
+      <form id="scheduleForm" class="app-form-grid">
+
+        <div class="app-form-field full">
+          <label>Tên buổi học</label>
+          <input
+            class="app-input"
+            name="title"
+            value="${escapeHTML(schedule?.title || "")}"
+            required
+          >
+        </div>
+
+        <div class="app-form-field full">
+          <label>Lớp học</label>
+
+          <select class="app-select" name="class_id" required>
+            <option value="">Chọn lớp học</option>
+
+            ${allClasses.map(item => `
+              <option
+                value="${item.id}"
+                ${schedule?.class_id === item.id ? "selected" : ""}
+              >
+                ${escapeHTML(item.name)}
+              </option>
+            `).join("")}
+          </select>
+        </div>
+
+        <div class="app-form-field">
+          <label>Ngày học</label>
+          <input
+            class="app-input"
+            name="study_date"
+            type="date"
+            value="${escapeHTML(schedule?.study_date || "")}"
+            required
+          >
+        </div>
+
+        <div class="app-form-field">
+          <label>Hình thức</label>
+          <select class="app-select" name="learning_mode">
+            <option value="Online" ${schedule?.learning_mode === "Online" ? "selected" : ""}>
+              Online
+            </option>
+            <option value="Offline" ${schedule?.learning_mode === "Offline" ? "selected" : ""}>
+              Offline
+            </option>
+          </select>
+        </div>
+
+        <div class="app-form-field">
+          <label>Giờ bắt đầu</label>
+          <input
+            class="app-input"
+            name="start_time"
+            type="time"
+            value="${escapeHTML(schedule?.start_time || "")}"
+            required
+          >
+        </div>
+
+        <div class="app-form-field">
+          <label>Giờ kết thúc</label>
+          <input
+            class="app-input"
+            name="end_time"
+            type="time"
+            value="${escapeHTML(schedule?.end_time || "")}"
+            required
+          >
+        </div>
+
+        <div class="app-form-field full">
+          <label>Link học trực tuyến</label>
+          <input
+            class="app-input"
+            name="meeting_url"
+            type="url"
+            value="${escapeHTML(schedule?.meeting_url || "")}"
+            placeholder="https://..."
+          >
+        </div>
+
+        <div class="app-form-field full">
+          <label>Địa điểm</label>
+          <input
+            class="app-input"
+            name="location"
+            value="${escapeHTML(schedule?.location || "")}"
+          >
+        </div>
+
+        <div class="app-form-field full">
+          <label>Ghi chú</label>
+          <textarea class="app-textarea" name="notes">${escapeHTML(schedule?.notes || "")}</textarea>
+        </div>
+
+        <div class="app-form-field full">
+          <button class="app-btn primary" type="submit">
+            Lưu lịch học
+          </button>
+        </div>
+
+      </form>
+    `,
+    async () => {
+      const form = $("scheduleForm");
+
+      if (!form.reportValidity()) return;
+
+      const values = Object.fromEntries(new FormData(form).entries());
+
+      if (values.end_time <= values.start_time) {
+        alert("Giờ kết thúc phải sau giờ bắt đầu.");
+        return;
+      }
+
+      const meetingUrl = values.meeting_url.trim();
+
+      if (meetingUrl && !safeUrl(meetingUrl)) {
+        alert("Link học trực tuyến không hợp lệ.");
+        return;
+      }
+
+      const payload = {
+        title: values.title.trim(),
+        class_id: values.class_id,
+        teacher_id: schedule?.teacher_id || currentUser.id,
+        study_date: values.study_date,
+        start_time: values.start_time,
+        end_time: values.end_time,
+        learning_mode: values.learning_mode,
+        meeting_url: meetingUrl || null,
+        location: values.location.trim(),
+        notes: values.notes.trim()
+      };
+
+      try {
+        let result;
+
+        if (scheduleId) {
+          result = await supabaseClient
+            .from("class_schedules")
+            .update(payload)
+            .eq("id", scheduleId);
+        } else {
+          result = await supabaseClient
+            .from("class_schedules")
+            .insert(payload);
+        }
+
+        if (result.error) throw result.error;
+
+        closeAppModal();
+
+        await loadSchedules();
+        await renderDashboardPage("schedules");
+
+      } catch (error) {
+        alert(friendlyError(error));
+      }
+    }
+  );
 }
 
 async function deleteSchedule(scheduleId) {
   if (!confirm("Bạn có chắc chắn muốn xóa lịch học này?")) return;
 
-  const { error } = await supabaseClient
-    .from("class_schedules")
-    .delete()
-    .eq("id", scheduleId);
+  try {
+    const { error } = await supabaseClient
+      .from("class_schedules")
+      .delete()
+      .eq("id", scheduleId);
 
-  if (error) {
-    showMessage(friendlyError(error), "error");
-    return;
+    if (error) throw error;
+
+    await loadSchedules();
+    await renderDashboardPage("schedules");
+
+  } catch (error) {
+    alert(friendlyError(error));
   }
-
-  showMessage("Đã xóa lịch học.", "success");
-
-  await loadSchedules();
-  renderSchedules();
 }
 
 
 /* =========================================================
-   26. STUDENT VIEW - COURSES
+   22. STUDENT COURSE PAGE
 ========================================================= */
 
-async function loadStudentCourses() {
-  const target = $("studentCourseList");
-  if (!target || !currentProfile) return;
-
-  const { data: memberships, error } = await supabaseClient
-    .from("class_students")
-    .select("class_id")
-    .eq("student_id", currentProfile.id);
-
-  if (error) {
-    target.textContent = friendlyError(error);
-    return;
-  }
-
-  const classIds = (memberships || []).map(item => item.class_id);
-
-  const myClasses = allClasses.filter(cls => classIds.includes(cls.id));
-
-  if (!myClasses.length) {
-    target.textContent = "Bạn chưa được xếp vào lớp học nào.";
-    return;
-  }
-
-  target.innerHTML = myClasses.map(cls => {
-    const course = allCourses.find(c => c.id === cls.course_id);
-
+function renderStudentCoursesPage() {
+  if (!allClasses.length) {
     return `
-      <div style="padding:12px;border-bottom:1px solid #ffffff18">
-        <strong>${escapeHTML(cls.name)}</strong>
-        <p>${escapeHTML(course?.name || "Chưa liên kết khóa học")}</p>
+      <div class="app-panel">
+        <div class="app-empty">
+          Bạn chưa được xếp vào lớp học nào.<br>
+          Vui lòng liên hệ giáo viên để được hỗ trợ.
+        </div>
       </div>
     `;
-  }).join("");
-}
-
-
-/* =========================================================
-   27. STUDENT VIEW - SCHEDULES
-========================================================= */
-
-async function loadStudentSchedules() {
-  const target = $("studentScheduleList");
-  if (!target || !currentProfile) return;
-
-  const { data: memberships, error } = await supabaseClient
-    .from("class_students")
-    .select("class_id")
-    .eq("student_id", currentProfile.id);
-
-  if (error) {
-    target.textContent = friendlyError(error);
-    return;
   }
 
-  const classIds = (memberships || []).map(item => item.class_id);
+  return `
+    <div class="app-content-grid">
 
-  const schedules = allSchedules
-    .filter(item => classIds.includes(item.class_id))
-    .sort((a, b) => new Date(a.study_date) - new Date(b.study_date));
+      ${allClasses.map(item => {
+        const course = allCourses.find(c => c.id === item.course_id);
 
-  if (!schedules.length) {
-    target.textContent = "Hiện chưa có lịch học.";
-    return;
-  }
+        return `
+          <div class="app-panel">
+            <h2>${escapeHTML(item.name)}</h2>
 
-  target.innerHTML = schedules.map(schedule => `
-    <div style="padding:12px;border-bottom:1px solid #ffffff18">
-      <strong>${escapeHTML(schedule.title || "Buổi học")}</strong>
-      <p>${formatDate(schedule.study_date)}</p>
-      <p>${escapeHTML(schedule.start_time || "")} - ${escapeHTML(schedule.end_time || "")}</p>
-      ${schedule.meeting_url
-        ? `<a href="${escapeHTML(schedule.meeting_url)}" target="_blank" rel="noopener noreferrer">Vào lớp học</a>`
-        : ""}
+            <p style="color:#b6accd;font-size:12px;line-height:2">
+              Khóa học: ${escapeHTML(course?.name || "Chưa phân loại")}<br>
+              Trình độ: ${escapeHTML(course?.level || "—")}<br>
+              Mô tả: ${escapeHTML(item.description || "—")}
+            </p>
+
+            <span class="app-badge approved">Lớp của bạn</span>
+          </div>
+        `;
+      }).join("")}
+
     </div>
-  `).join("");
+  `;
 }
 
 
 /* =========================================================
-   28. PLACEHOLDER FOR FUTURE MODULES
+   23. STUDENT SCHEDULE PAGE
 ========================================================= */
 
-function renderPlaceholder(moduleName) {
-  const content = $("dashboardContent");
-  if (!content) return;
-
-  content.innerHTML = `
+function renderStudentSchedulesPage() {
+  return `
     <div class="app-panel">
-      <h3>📌 ${escapeHTML(moduleName)}</h3>
-      <div class="app-empty">
-        Khu vực ${escapeHTML(moduleName)} đã được bố trí.
-        Chức năng quản lý chi tiết sẽ được kết nối ở bước tiếp theo.
+      <h2>Lịch học của tôi</h2>
+
+      ${renderSchedulesTable(allSchedules)}
+    </div>
+  `;
+}
+
+
+/* =========================================================
+   24. MODULES NOT YET CONNECTED
+========================================================= */
+
+function renderComingSoon(name) {
+  return `
+    <div class="app-panel">
+
+      <div class="app-empty" style="padding:55px 15px">
+
+        <div style="font-size:38px;margin-bottom:15px">✧</div>
+
+        <h2 style="margin-bottom:10px">
+          ${escapeHTML(name)}
+        </h2>
+
+        <p>
+          Khu vực này sẽ được hoàn thiện ở giai đoạn tiếp theo.
+        </p>
+
       </div>
+
     </div>
   `;
 }
 
 
 /* =========================================================
-   29. ACCOUNT SETTINGS
+   25. ACCOUNT SETTINGS
 ========================================================= */
 
-function renderSettings() {
-  const content = $("dashboardContent");
-  if (!content || !currentProfile) return;
-
-  content.innerHTML = `
+function renderSettingsPage() {
+  return `
     <div class="app-panel">
-      <h3>⚙️ Thông tin tài khoản</h3>
 
-      <label>Họ và tên</label>
-      <input class="app-input" value="${escapeHTML(currentProfile.full_name)}" disabled>
+      <h2>Thông tin tài khoản</h2>
 
-      <label>Email</label>
-      <input class="app-input" value="${escapeHTML(currentProfile.email)}" disabled>
+      <form id="profileForm" class="app-form-grid">
 
-      <label>Vai trò</label>
-      <input class="app-input" value="${escapeHTML(currentProfile.role)}" disabled>
+        <div class="app-form-field full">
+          <label>Họ và tên</label>
 
-      <button class="app-btn danger" onclick="handleLogout()">Đăng xuất</button>
+          <input
+            class="app-input"
+            name="full_name"
+            value="${escapeHTML(currentProfile?.full_name || "")}"
+            required
+          >
+        </div>
+
+        <div class="app-form-field full">
+          <label>Email</label>
+
+          <input
+            class="app-input"
+            value="${escapeHTML(currentProfile?.email || currentUser?.email || "")}"
+            disabled
+          >
+        </div>
+
+        <div class="app-form-field full">
+          <label>Vai trò</label>
+
+          <input
+            class="app-input"
+            value="${isTeacher() ? "Giáo viên" : "Học viên"}"
+            disabled
+          >
+        </div>
+
+        <div class="app-form-field full">
+          <button class="app-btn primary" type="submit">
+            Cập nhật thông tin
+          </button>
+        </div>
+
+      </form>
+
     </div>
   `;
 }
 
+async function updateProfile(event) {
+  event.preventDefault();
+
+  const form = event.target;
+  const fullName = new FormData(form).get("full_name")?.trim();
+
+  if (!fullName) {
+    alert("Vui lòng nhập họ tên.");
+    return;
+  }
+
+  try {
+    const { data, error } = await supabaseClient
+      .from("profiles")
+      .update({
+        full_name: fullName,
+        updated_at: new Date().toISOString()
+      })
+      .eq("id", currentUser.id)
+      .select()
+      .single();
+
+    if (error) throw error;
+
+    currentProfile = data;
+
+    await renderDashboardPage("settings");
+
+    alert("Cập nhật thông tin thành công.");
+
+  } catch (error) {
+    alert(friendlyError(error));
+  }
+}
+
 
 /* =========================================================
-   30. APP MODAL
+   26. APP MODAL
 ========================================================= */
 
-function showAppModal(html) {
+function showAppModal(title, content, callback = null) {
   closeAppModal();
 
+  appModalCallback = callback;
+
   const modal = document.createElement("div");
-  modal.className = "app-modal";
+
   modal.id = "appModal";
+  modal.className = "app-modal active";
 
   modal.innerHTML = `
     <div class="app-modal-content">
-      ${html}
+
+      <div class="app-modal-header">
+        <h2>${escapeHTML(title)}</h2>
+
+        <button
+          class="app-modal-close"
+          type="button"
+          onclick="closeAppModal()"
+        >
+          ×
+        </button>
+      </div>
+
+      <div id="appModalBody">
+        ${content}
+      </div>
+
     </div>
   `;
 
@@ -1897,139 +2457,174 @@ function showAppModal(html) {
   });
 
   document.body.appendChild(modal);
+
+  const form = modal.querySelector("form");
+
+  if (form && callback) {
+    form.addEventListener("submit", async event => {
+      event.preventDefault();
+      await callback();
+    });
+  }
 }
 
 function closeAppModal() {
-  $("appModal")?.remove();
+  const modal = $("appModal");
+
+  if (modal) modal.remove();
+
+  appModalCallback = null;
 }
 
 
 /* =========================================================
-   31. LOGOUT
+   27. LOGOUT
 ========================================================= */
 
-async function handleLogout() {
+async function logout() {
+  if (!confirm("Bạn có chắc chắn muốn đăng xuất?")) return;
+
   try {
     const { error } = await supabaseClient.auth.signOut();
 
     if (error) throw error;
 
+    currentUser = null;
     currentProfile = null;
+
     allStudents = [];
     allCourses = [];
     allClasses = [];
     allSchedules = [];
+    studentClassIds = [];
 
+    closeAppModal();
     restorePublicPage();
 
-    showMessage("Bạn đã đăng xuất.", "success");
-
   } catch (error) {
-    console.error(error);
-    showMessage(friendlyError(error), "error");
+    alert(friendlyError(error));
   }
 }
 
 
 /* =========================================================
-   32. MOBILE MENU
+   28. MOBILE NAVIGATION
 ========================================================= */
 
 function setupMobileMenu() {
   const toggle = $("menuToggle");
-  const nav = $("navLinks");
+  const nav = $("mainNav");
 
   if (!toggle || !nav) return;
 
   toggle.addEventListener("click", () => {
-    nav.classList.toggle("active");
+    const isOpen = nav.classList.toggle("active");
+
+    toggle.setAttribute("aria-expanded", String(isOpen));
+  });
+
+  nav.querySelectorAll("a").forEach(link => {
+    link.addEventListener("click", () => {
+      nav.classList.remove("active");
+      toggle.setAttribute("aria-expanded", "false");
+    });
   });
 }
 
 
 /* =========================================================
-   33. CONNECT BUTTONS AND FORMS
+   29. GLOBAL EVENT LISTENERS
 ========================================================= */
 
-function setupAuthEvents() {
-  const registerForm = $("registerForm");
-  const loginForm = $("loginForm");
-  const teacherForm = $("teacherLoginForm");
+function setupGlobalEvents() {
+  const modal = $("loginModal");
 
-  if (registerForm && registerForm.tagName === "FORM") {
-    registerForm.addEventListener("submit", registerStudent);
+  if (modal) {
+    modal.addEventListener("click", event => {
+      if (event.target === modal) {
+        closeAuthModal();
+      }
+    });
   }
 
-  if (loginForm && loginForm.tagName === "FORM") {
-    loginForm.addEventListener("submit", studentLogin);
-  }
+  document.addEventListener("keydown", event => {
+    if (event.key === "Escape") {
+      closeAuthModal();
+      closeAppModal();
+    }
+  });
 
-  if (teacherForm && teacherForm.tagName === "FORM") {
-    teacherForm.addEventListener("submit", teacherLogin);
-  }
+  document.addEventListener("submit", event => {
+    if (event.target?.id === "profileForm") {
+      updateProfile(event);
+    }
+  });
 }
 
 
 /* =========================================================
-   34. GLOBAL FUNCTIONS
+   30. FOOTER YEAR
 ========================================================= */
 
-window.openAuthModal = openAuthModal;
-window.closeAuthModal = closeAuthModal;
-
-window.showLoginForm = showLoginForm;
-window.showRegisterForm = showRegisterForm;
-window.showTeacherLoginForm = showTeacherLoginForm;
-
-window.registerStudent = registerStudent;
-window.studentLogin = studentLogin;
-window.teacherLogin = teacherLogin;
-
-window.navigateDashboard = navigateDashboard;
-window.handleLogout = handleLogout;
-
-window.filterStudents = filterStudents;
-window.updateStudentStatus = updateStudentStatus;
-
-window.openCourseForm = openCourseForm;
-window.saveCourse = saveCourse;
-window.deleteCourse = deleteCourse;
-
-window.openClassForm = openClassForm;
-window.saveClass = saveClass;
-window.deleteClass = deleteClass;
-
-window.viewClassStudents = viewClassStudents;
-window.openAddStudentToClass = openAddStudentToClass;
-window.addStudentToClass = addStudentToClass;
-window.removeStudentFromClass = removeStudentFromClass;
-
-window.openScheduleForm = openScheduleForm;
-window.saveSchedule = saveSchedule;
-window.deleteSchedule = deleteSchedule;
-
-window.closeAppModal = closeAppModal;
+function updateFooterYear() {
+  setText("currentYear", new Date().getFullYear());
+}
 
 
 /* =========================================================
-   35. INITIALIZE APPLICATION
+   31. SUPABASE AUTH STATE
 ========================================================= */
 
-document.addEventListener("DOMContentLoaded", async () => {
-  if (!isConfigured()) {
-    console.error("Supabase chưa được cấu hình.");
-    return;
+supabaseClient.auth.onAuthStateChange((event, session) => {
+  if (event === "SIGNED_OUT") {
+    currentUser = null;
+    currentProfile = null;
   }
-
-  setText("currentYear", new Date().getFullYear());
-
-  setupMobileMenu();
-  setupAuthEvents();
-
-  await checkExistingSession();
 });
 
 
 /* =========================================================
-   END OF QUYNH HANZII WORLD APP.JS
+   32. EXPORT FUNCTIONS
 ========================================================= */
+
+window.openAuthModal = openAuthModal;
+window.closeAuthModal = closeAuthModal;
+window.renderAuthPanel = renderAuthPanel;
+
+window.navigateDashboard = navigateDashboard;
+window.logout = logout;
+
+window.refreshStudents = refreshStudents;
+window.filterStudents = filterStudents;
+window.updateStudentStatus = updateStudentStatus;
+
+window.showCourseForm = showCourseForm;
+window.deleteCourse = deleteCourse;
+
+window.showClassForm = showClassForm;
+window.deleteClass = deleteClass;
+window.showClassMembers = showClassMembers;
+window.addStudentToClass = addStudentToClass;
+window.removeStudentFromClass = removeStudentFromClass;
+
+window.showScheduleForm = showScheduleForm;
+window.deleteSchedule = deleteSchedule;
+
+window.showAppModal = showAppModal;
+window.closeAppModal = closeAppModal;
+
+
+/* =========================================================
+   33. INITIALIZATION
+========================================================= */
+
+document.addEventListener("DOMContentLoaded", async () => {
+  updateFooterYear();
+
+  setupMobileMenu();
+  setupGlobalEvents();
+
+  await checkExistingSession();
+
+  console.log("QUYNH HANZII WORLD initialized.");
+});
