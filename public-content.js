@@ -2,7 +2,7 @@
 /* =========================================================
    QUYNH HANZII WORLD
    PUBLIC WEBSITE CONTENT
-   Load published content from Supabase
+   SUPABASE DYNAMIC CONTENT
 ========================================================= */
 
 (() => {
@@ -19,24 +19,9 @@
     SUPABASE_ANON_KEY
   );
 
-  const DEFAULTS = {
-    homepage_hero: {
-      title: "Khám phá thế giới tiếng Trung theo cách của bạn.",
-      subtitle:
-        "Một không gian học tập trực tuyến được thiết kế để bạn chinh phục tiếng Trung từng bước."
-    },
-    teacher_profile: {
-      title: "Đỗ Thị Thúy Quỳnh",
-      subtitle: "翠琼老师"
-    },
-    homepage_about: {
-      title: "Học tiếng Trung bằng sự tận tâm và cảm hứng.",
-      content:
-        "QUYNH HANZII WORLD hướng đến một môi trường học tập tích cực, có định hướng và phù hợp với năng lực của từng học viên."
-    }
-  };
-
   let contentData = {};
+
+  const $ = selector => document.querySelector(selector);
 
   function escapeHTML(value) {
     return String(value ?? "").replace(/[&<>"']/g, char => ({
@@ -48,7 +33,7 @@
     })[char]);
   }
 
-  function safeImageUrl(value) {
+  function safeUrl(value) {
     try {
       const url = new URL(value);
       return ["https:", "http:"].includes(url.protocol)
@@ -59,57 +44,66 @@
     }
   }
 
-  function getSection(key) {
-    return contentData[key] || DEFAULTS[key] || {};
+  function section(key) {
+    return contentData[key] || {};
+  }
+
+  function extra(key) {
+    return section(key).extra_data || {};
+  }
+
+  function setText(element, value) {
+    if (element && value !== undefined && value !== null && value !== "") {
+      element.textContent = value;
+    }
   }
 
   async function loadContent() {
-    const { data, error } = await db
-      .from("website_content")
-      .select("*")
-      .eq("is_published", true);
+    try {
+      const { data, error } = await db
+        .from("website_content")
+        .select("*")
+        .eq("is_published", true);
 
-    if (error) {
-      console.error(
-        "Không thể tải nội dung website:",
-        error.message
-      );
-      return;
+      if (error) throw error;
+
+      contentData = {};
+
+      (data || []).forEach(item => {
+        contentData[item.section_key] = item;
+      });
+
+      renderHero();
+      renderTeacher();
+      renderAbout();
+      renderCourses();
+      renderAchievements();
+      renderContact();
+
+      console.info("QUYNH HANZII WORLD: Nội dung đã tải thành công.");
+    } catch (error) {
+      console.error("Lỗi tải nội dung website:", error);
     }
-
-    contentData = {};
-
-    (data || []).forEach(item => {
-      contentData[item.section_key] = item;
-    });
-
-    renderHero();
-    renderTeacher();
-    renderAbout();
-    renderCourses();
-    renderAchievements();
-    renderContact();
   }
 
+  /* =====================================================
+     1. HERO
+  ===================================================== */
+
   function renderHero() {
-    const section = getSection("homepage_hero");
+    const data = section("homepage_hero");
 
-    const heading = document.querySelector(".hero-content h1");
-    const description = document.querySelector(".hero-description");
-    const image = safeImageUrl(section.image_url);
+    const heading = $(".hero-content h1");
+    const paragraph = $(".hero-description");
 
-    if (section.title && heading) {
-      heading.textContent = section.title;
-    }
+    setText(heading, data.title);
+    setText(paragraph, data.content || data.subtitle);
 
-    if (section.content && description) {
-      description.textContent = section.content;
-    } else if (section.subtitle && description) {
-      description.textContent = section.subtitle;
-    }
+    const image = safeUrl(data.image_url);
 
     if (image) {
-      const art = document.querySelector(".hero-art");
+      const art = $(".hero-art");
+
       if (art) {
         art.style.backgroundImage = `url("${image}")`;
         art.style.backgroundSize = "cover";
@@ -118,101 +112,202 @@
     }
   }
 
+  /* =====================================================
+     2. TEACHER PROFILE
+     Separate from homepage introduction
+  ===================================================== */
+
   function renderTeacher() {
-    const section = getSection("teacher_profile");
-    const extra = section.extra_data || {};
+    const data = section("teacher_profile");
+    const info = extra("teacher_profile");
 
-    const name = section.title || "Đỗ Thị Thúy Quỳnh";
-    const chineseName = section.subtitle || "翠琼老师";
+    const container = $(".teacher-content");
+    if (!container) return;
 
-    const heading = document.querySelector(".teacher-content h2");
-    const paragraph = document.querySelector(".teacher-content p");
-    const decoration = document.querySelector(
-      ".teacher-decoration-inner"
-    );
+    const name = data.title || "Đỗ Thị Thúy Quỳnh";
+    const chineseName = data.subtitle || "翠琼老师";
 
-    if (heading) {
-      heading.textContent = `${name} · ${chineseName}`;
-    }
+    const heading = container.querySelector("h2");
+    const paragraph = container.querySelector("p");
+
+    setText(heading, `${name} · ${chineseName}`);
 
     const details = [];
 
-    if (extra.specialization) {
-      details.push(`Chuyên môn: ${extra.specialization}`);
+    if (info.specialization) {
+      details.push(
+        `<div class="teacher-detail"><strong>Chuyên môn:</strong> ${escapeHTML(info.specialization)}</div>`
+      );
     }
 
-    if (extra.degree) {
-      details.push(`Học vị: ${extra.degree}`);
+    if (info.degree) {
+      details.push(
+        `<div class="teacher-detail"><strong>Học vị:</strong> ${escapeHTML(info.degree)}</div>`
+      );
     }
 
-    if (Array.isArray(extra.education) && extra.education.length) {
-      details.push(`Học vấn: ${extra.education.join(" · ")}`);
+    if (Array.isArray(info.education) && info.education.length) {
+      details.push(
+        `<div class="teacher-detail"><strong>Quá trình học tập:</strong> ${info.education.map(escapeHTML).join(" · ")}</div>`
+      );
     }
 
-    if (Array.isArray(extra.certificates) && extra.certificates.length) {
-      details.push(`Chứng chỉ: ${extra.certificates.join(" · ")}`);
+    if (Array.isArray(info.certificates) && info.certificates.length) {
+      details.push(
+        `<div class="teacher-detail"><strong>Chứng chỉ:</strong> ${info.certificates.map(escapeHTML).join(" · ")}</div>`
+      );
     }
 
-    if (section.content) {
-      details.push(section.content);
+    if (Array.isArray(info.experience) && info.experience.length) {
+      details.push(
+        `<div class="teacher-detail"><strong>Kinh nghiệm:</strong> ${info.experience.map(escapeHTML).join(" · ")}</div>`
+      );
     }
 
-    if (paragraph && details.length) {
-      paragraph.textContent = details.join(" ");
+    if (Array.isArray(info.achievements) && info.achievements.length) {
+      details.push(
+        `<div class="teacher-detail"><strong>Thành tựu:</strong> ${info.achievements.map(escapeHTML).join(" · ")}</div>`
+      );
     }
 
-    if (decoration && extra.avatar_url) {
-      const image = safeImageUrl(extra.avatar_url);
+    if (data.content) {
+      details.push(
+        `<div class="teacher-detail">${escapeHTML(data.content)}</div>`
+      );
+    }
 
-      if (image) {
-        decoration.style.backgroundImage = `url("${image}")`;
-        decoration.style.backgroundSize = "cover";
-        decoration.style.backgroundPosition = "center";
-        decoration.textContent = "";
+    let detailBox = container.querySelector(".teacher-profile-details");
+
+    if (!detailBox) {
+      detailBox = document.createElement("div");
+      detailBox.className = "teacher-profile-details";
+
+      if (paragraph) {
+        paragraph.insertAdjacentElement("afterend", detailBox);
+      } else {
+        container.appendChild(detailBox);
       }
     }
+
+    detailBox.innerHTML = details.join("");
+
+    /* Teacher avatar */
+
+    const avatarUrl = safeUrl(
+      info.avatar_url || data.image_url
+    );
+
+    const decoration = $(".teacher-decoration");
+
+    if (decoration && avatarUrl) {
+      let avatar = decoration.querySelector(".teacher-profile-avatar");
+
+      if (!avatar) {
+        avatar = document.createElement("img");
+        avatar.className = "teacher-profile-avatar";
+        avatar.alt = `Ảnh giáo viên ${name}`;
+        decoration.insertBefore(avatar, decoration.firstChild);
+      }
+
+      avatar.src = avatarUrl;
+    }
+
+    /* Teacher gallery */
+
+    if (Array.isArray(info.gallery) && info.gallery.length) {
+      let gallery = container.querySelector(".teacher-gallery");
+
+      if (!gallery) {
+        gallery = document.createElement("div");
+        gallery.className = "teacher-gallery";
+        detailBox.insertAdjacentElement("afterend", gallery);
+      }
+
+      gallery.innerHTML = info.gallery.map((item, index) => {
+        const url = safeUrl(
+          typeof item === "string" ? item : item.url
+        );
+
+        if (!url) return "";
+
+        const alt = typeof item === "string"
+          ? `Hình ảnh giáo viên ${index + 1}`
+          : item.alt || `Hình ảnh giáo viên ${index + 1}`;
+
+        return `
+          <img
+            src="${escapeHTML(url)}"
+            alt="${escapeHTML(alt)}"
+            loading="lazy"
+          >
+        `;
+      }).join("");
+    }
   }
+
+  /* =====================================================
+     3. HOMEPAGE ABOUT
+     Its own independent section
+  ===================================================== */
 
   function renderAbout() {
-    const section = getSection("homepage_about");
+    const data = section("homepage_about");
 
-    const heading = document.querySelector(
-      ".teacher-content h2"
-    );
+    let container = $("#homepageAboutDynamic");
 
-    const paragraph = document.querySelector(
-      ".teacher-content p"
-    );
+    if (!container && data.title) {
+      container = document.createElement("section");
+      container.id = "homepageAboutDynamic";
+      container.className = "section homepage-about-section";
 
-    if (section.title && heading) {
-      heading.textContent = section.title;
+      const teacherSection = $("#teacher");
+
+      if (teacherSection) {
+        teacherSection.insertAdjacentElement("beforebegin", container);
+      } else {
+        return;
+      }
     }
 
-    if (section.content && paragraph) {
-      paragraph.textContent = section.content;
+    if (!container) return;
+
+    container.innerHTML = `
+      <div class="container">
+        <div class="section-heading">
+          <div class="eyebrow">ABOUT OUR WORLD</div>
+          <h2>${escapeHTML(data.title || "")}</h2>
+          <p>${escapeHTML(data.content || "")}</p>
+        </div>
+      </div>
+    `;
+
+    const image = safeUrl(data.image_url);
+
+    if (image) {
+      const img = document.createElement("img");
+      img.src = image;
+      img.alt = "Giới thiệu QUYNH HANZII WORLD";
+      img.loading = "lazy";
+      img.className = "homepage-about-image";
+      container.querySelector(".container").appendChild(img);
     }
   }
 
+  /* =====================================================
+     4. COURSES
+  ===================================================== */
+
   function renderCourses() {
-    const section = getSection("homepage_courses");
-    const items = section.extra_data?.items;
+    const data = section("homepage_courses");
+    const items = data.extra_data?.items;
 
-    if (!Array.isArray(items) || !items.length) {
-      return;
-    }
+    if (!Array.isArray(items) || !items.length) return;
 
-    const grid = document.querySelector(".course-grid");
-
+    const grid = $(".course-grid");
     if (!grid) return;
 
     grid.innerHTML = items.map((course, index) => {
-      const image = safeImageUrl(course.image_url);
-      const name = escapeHTML(course.name || `Khóa học ${index + 1}`);
-      const description = escapeHTML(course.description || "");
-      const level = escapeHTML(course.level || "CHINESE COURSE");
-      const price = course.price
-        ? `<div class="dynamic-course-price">${escapeHTML(course.price)}</div>`
-        : "";
+      const image = safeUrl(course.image_url);
 
       return `
         <article class="course-card course-dynamic">
@@ -223,31 +318,41 @@
           ${image ? `
             <img
               src="${escapeHTML(image)}"
-              alt="${name}"
-              loading="lazy"
+              alt="${escapeHTML(course.name || "Khóa học")}"
               class="dynamic-course-image"
+              loading="lazy"
             >
           ` : ""}
 
-          <h3>${name}</h3>
-          <p>${description}</p>
-          <span class="course-tag">${level}</span>
-          ${price}
+          <h3>${escapeHTML(course.name || "")}</h3>
+
+          <p>${escapeHTML(course.description || "")}</p>
+
+          <span class="course-tag">
+            ${escapeHTML(course.level || "CHINESE COURSE")}
+          </span>
+
+          ${course.price ? `
+            <div class="dynamic-course-price">
+              ${escapeHTML(course.price)}
+            </div>
+          ` : ""}
         </article>
       `;
     }).join("");
   }
 
+  /* =====================================================
+     5. ACHIEVEMENTS
+  ===================================================== */
+
   function renderAchievements() {
-    const section = getSection("homepage_achievements");
-    const items = section.extra_data?.items;
+    const data = section("homepage_achievements");
+    const items = data.extra_data?.items;
 
-    if (!Array.isArray(items) || !items.length) {
-      return;
-    }
+    if (!Array.isArray(items) || !items.length) return;
 
-    const container = document.querySelector(".stats-grid");
-
+    const container = $(".stats-grid");
     if (!container) return;
 
     container.innerHTML = items.map(item => `
@@ -258,40 +363,61 @@
     `).join("");
   }
 
+  /* =====================================================
+     6. CONTACT
+  ===================================================== */
+
   function renderContact() {
-    const section = getSection("homepage_contact");
-    const extra = section.extra_data || {};
+    const data = section("homepage_contact");
+    const info = data.extra_data || {};
 
-    const footer = document.querySelector(".footer-inner");
-
+    const footer = $(".footer-inner");
     if (!footer) return;
 
+    let contact = footer.querySelector(".website-contact");
+
     const links = [
-      ["Email", extra.email],
-      ["Facebook", extra.facebook],
-      ["Zalo", extra.zalo],
-      ["WeChat", extra.wechat]
+      ["Email", info.email],
+      ["Facebook", info.facebook],
+      ["Zalo", info.zalo],
+      ["WeChat", info.wechat]
     ].filter(item => item[1]);
 
     if (!links.length) return;
 
-    const contact = document.createElement("div");
-    contact.className = "website-contact";
+    if (!contact) {
+      contact = document.createElement("div");
+      contact.className = "website-contact";
+      footer.appendChild(contact);
+    }
 
     contact.innerHTML = links.map(([label, value]) => {
-      const url = safeImageUrl(value);
+      const url = safeUrl(value);
 
       if (url) {
-        return `<a href="${escapeHTML(url)}" target="_blank" rel="noopener noreferrer">${escapeHTML(label)}</a>`;
+        return `
+          <a
+            href="${escapeHTML(url)}"
+            target="_blank"
+            rel="noopener noreferrer"
+          >${escapeHTML(label)}</a>
+        `;
       }
 
       return `<span>${escapeHTML(label)}: ${escapeHTML(value)}</span>`;
-    }).join(" ");
-
-    footer.appendChild(contact);
+    }).join("");
   }
 
-  document.addEventListener("DOMContentLoaded", loadContent);
+  /* =====================================================
+     7. PUBLIC REFRESH
+  ===================================================== */
 
   window.refreshPublicWebsiteContent = loadContent;
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", loadContent);
+  } else {
+    loadContent();
+  }
+
 })();
