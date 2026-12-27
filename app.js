@@ -1,7 +1,7 @@
 
 /* =====================================================
    QUYNH HANZII WORLD
-   Authentication + Student Management
+   Full Authentication + Teacher Admin Dashboard
 ===================================================== */
 
 // 1. SUPABASE CONFIGURATION
@@ -11,12 +11,17 @@ const SUPABASE_PUBLISHABLE_KEY = "sb_publishable_BLvWmoKq2C5F2tjNPUnGHw_GRWbCq7_
 // 2. INITIALIZE SUPABASE
 let supabaseClient = null;
 
-if (window.supabase && SUPABASE_URL.startsWith("https://")) {
+if (window.supabase) {
   supabaseClient = window.supabase.createClient(
     SUPABASE_URL,
     SUPABASE_PUBLISHABLE_KEY
   );
 }
+
+let currentProfile = null;
+let allStudents = [];
+let currentStudentFilter = "pending";
+let activeDashboardPage = "overview";
 
 // 3. PAGE ELEMENTS
 const modal = document.getElementById("loginModal");
@@ -25,25 +30,14 @@ const modalMessage = document.getElementById("modalMessage");
 const menuToggle = document.getElementById("menuToggle");
 const mainNav = document.getElementById("mainNav");
 
-let currentProfile = null;
-let currentStudentFilter = "pending";
-let allStudents = [];
-
-// 4. INITIALIZE
+// 4. INITIALIZE PAGE
 document.addEventListener("DOMContentLoaded", () => {
   const year = document.getElementById("currentYear");
-
   if (year) year.textContent = new Date().getFullYear();
 
   if (menuToggle && mainNav) {
     menuToggle.addEventListener("click", () => {
       mainNav.classList.toggle("open");
-    });
-
-    mainNav.querySelectorAll("a").forEach(link => {
-      link.addEventListener("click", () => {
-        mainNav.classList.remove("open");
-      });
     });
   }
 
@@ -58,7 +52,7 @@ function openModal() {
   document.body.style.overflow = "hidden";
 
   if (authPanel) authPanel.innerHTML = "";
-  if (modalMessage) modalMessage.textContent = "";
+  showMessage("");
 }
 
 function closeModal() {
@@ -72,20 +66,17 @@ function closeModalOutside(event) {
   if (event.target === modal) closeModal();
 }
 
-function isConfigured() {
-  return Boolean(supabaseClient && SUPABASE_PUBLISHABLE_KEY);
+function showMessage(message) {
+  if (modalMessage) modalMessage.textContent = message;
 }
 
-function showConnectionError() {
-  showMessage("Chưa kết nối được Supabase. Vui lòng kiểm tra cấu hình.");
+function isConfigured() {
+  return Boolean(supabaseClient && SUPABASE_PUBLISHABLE_KEY);
 }
 
 // 6. STUDENT OPTIONS
 function showStudentOptions() {
   if (!authPanel) return;
-
-  currentProfile = null;
-  showMessage("");
 
   authPanel.innerHTML = `
     <div class="auth-form">
@@ -104,9 +95,11 @@ function showStudentOptions() {
       </button>
     </div>
   `;
+
+  showMessage("");
 }
 
-// 7. STUDENT LOGIN
+// 7. STUDENT LOGIN FORM
 function showStudentLogin() {
   if (!authPanel) return;
 
@@ -116,7 +109,7 @@ function showStudentLogin() {
 
       <label>Email
         <input type="email" name="email" required
-          placeholder="Nhập email của bạn">
+          placeholder="Nhập email">
       </label>
 
       <label>Mật khẩu
@@ -144,7 +137,7 @@ function showStudentLogin() {
     .addEventListener("submit", handleStudentLogin);
 }
 
-// 8. STUDENT REGISTER
+// 8. STUDENT REGISTER FORM
 function showStudentRegister() {
   if (!authPanel) return;
 
@@ -192,7 +185,7 @@ function showStudentRegister() {
     .addEventListener("submit", handleStudentRegister);
 }
 
-// 9. TEACHER LOGIN
+// 9. TEACHER LOGIN FORM
 function showTeacherLogin() {
   if (!authPanel) return;
 
@@ -223,11 +216,13 @@ function showTeacherLogin() {
     .addEventListener("submit", handleTeacherLogin);
 }
 
-// 10. REGISTER STUDENT
+// 10. STUDENT REGISTRATION
 async function handleStudentRegister(event) {
   event.preventDefault();
 
-  if (!isConfigured()) return showConnectionError();
+  if (!isConfigured()) {
+    return showMessage("Chưa kết nối được Supabase.");
+  }
 
   const form = event.currentTarget;
   const data = new FormData(form);
@@ -263,7 +258,7 @@ async function handleStudentRegister(event) {
       await supabaseClient.auth.signOut();
     }
 
-    showPendingStatus("pending");
+    showPendingStatus();
   } catch (error) {
     showMessage(getFriendlyError(error));
   } finally {
@@ -275,10 +270,10 @@ async function handleStudentRegister(event) {
 async function handleStudentLogin(event) {
   event.preventDefault();
 
-  if (!isConfigured()) return showConnectionError();
-
   const form = event.currentTarget;
   const data = new FormData(form);
+
+  if (!isConfigured()) return showMessage("Chưa kết nối Supabase.");
 
   setFormLoading(form, true);
 
@@ -303,10 +298,10 @@ async function handleStudentLogin(event) {
 async function handleTeacherLogin(event) {
   event.preventDefault();
 
-  if (!isConfigured()) return showConnectionError();
-
   const form = event.currentTarget;
   const data = new FormData(form);
+
+  if (!isConfigured()) return showMessage("Chưa kết nối Supabase.");
 
   setFormLoading(form, true);
 
@@ -327,7 +322,7 @@ async function handleTeacherLogin(event) {
   }
 }
 
-// 13. VERIFY ROLE
+// 13. VERIFY USER ROLE
 async function verifyUserRole(user, expectedRole) {
   const { data: profile, error } = await supabaseClient
     .from("profiles")
@@ -335,7 +330,9 @@ async function verifyUserRole(user, expectedRole) {
     .eq("id", user.id)
     .maybeSingle();
 
-  if (error) throw new Error("Không thể kiểm tra hồ sơ tài khoản.");
+  if (error) {
+    throw new Error("Không thể kiểm tra hồ sơ tài khoản.");
+  }
 
   if (!profile) {
     await supabaseClient.auth.signOut();
@@ -355,7 +352,7 @@ async function verifyUserRole(user, expectedRole) {
 
   if (expectedRole === "student" && profile.role !== "student") {
     await supabaseClient.auth.signOut();
-    throw new Error("Tài khoản này không thuộc khu vực học sinh.");
+    throw new Error("Tài khoản không thuộc khu vực học sinh.");
   }
 
   if (
@@ -363,7 +360,7 @@ async function verifyUserRole(user, expectedRole) {
     !["teacher", "admin"].includes(profile.role)
   ) {
     await supabaseClient.auth.signOut();
-    throw new Error("Tài khoản không có quyền truy cập giáo viên.");
+    throw new Error("Tài khoản không có quyền giáo viên.");
   }
 
   currentProfile = profile;
@@ -371,7 +368,8 @@ async function verifyUserRole(user, expectedRole) {
   if (profile.role === "student") {
     await openStudentDashboard(profile);
   } else {
-    await openTeacherDashboard(profile);
+    closeModal();
+    openTeacherDashboard(profile);
   }
 }
 
@@ -384,10 +382,10 @@ function showPendingStatus(status = "pending") {
   authPanel.innerHTML = `
     <div class="auth-form">
       <h3>${rejected ? "Tài khoản chưa được duyệt" : "Đăng ký thành công!"}</h3>
-      <p style="color:#c9bfd9;text-align:center;font-size:14px;">
+      <p style="color:#c9bfd9;text-align:center;">
         ${rejected
           ? "Vui lòng liên hệ giáo viên để được hỗ trợ."
-          : "Tài khoản của bạn đang chờ giáo viên phê duyệt. Bạn có thể đăng nhập sau khi được duyệt."}
+          : "Tài khoản đang chờ giáo viên phê duyệt. Bạn có thể đăng nhập sau khi được duyệt."}
       </p>
       <button class="auth-submit" onclick="showStudentLogin()">
         Quay lại đăng nhập
@@ -409,7 +407,7 @@ async function openStudentDashboard(profile) {
         Chào mừng bạn đến với QUYNH HANZII WORLD.
       </p>
       <p style="color:#7de4e8;text-align:center;">
-        Khu vực học sinh sẽ được phát triển ở giai đoạn tiếp theo.
+        Khu vực học sinh đang được xây dựng.
       </p>
       <button class="auth-submit" onclick="handleLogout()">
         Đăng xuất
@@ -420,137 +418,773 @@ async function openStudentDashboard(profile) {
   showMessage("");
 }
 
-// 16. TEACHER DASHBOARD
+// 16. DASHBOARD STYLES
+function addDashboardStyles() {
+  if (document.getElementById("adminDashboardStyles")) return;
+
+  const style = document.createElement("style");
+  style.id = "adminDashboardStyles";
+
+  style.textContent = `
+    #adminDashboard {
+      position:fixed;
+      inset:0;
+      z-index:99999;
+      display:flex;
+      background:#100b25;
+      color:#f7f2ff;
+      font-family:'DM Sans','Noto Sans SC',sans-serif;
+      overflow:hidden;
+    }
+
+    #adminDashboard * { box-sizing:border-box; }
+
+    .admin-sidebar {
+      width:260px;
+      min-width:260px;
+      height:100%;
+      padding:24px 16px;
+      background:linear-gradient(180deg,#1d1239,#110d27);
+      border-right:1px solid rgba(255,255,255,.1);
+      display:flex;
+      flex-direction:column;
+      overflow-y:auto;
+    }
+
+    .admin-brand {
+      display:flex;
+      align-items:center;
+      gap:12px;
+      padding:4px 8px 28px;
+      border-bottom:1px solid rgba(255,255,255,.1);
+    }
+
+    .admin-brand-symbol {
+      width:44px;
+      height:44px;
+      border-radius:14px;
+      display:grid;
+      place-items:center;
+      color:#211331;
+      font-size:25px;
+      font-weight:800;
+      background:linear-gradient(135deg,#ffe5a4,#dca9ff);
+    }
+
+    .admin-brand strong {
+      display:block;
+      font-size:13px;
+      letter-spacing:1px;
+    }
+
+    .admin-brand small {
+      display:block;
+      color:#a99abf;
+      font-size:9px;
+      margin-top:4px;
+    }
+
+    .admin-menu-label {
+      color:#9385ac;
+      font-size:10px;
+      letter-spacing:2px;
+      padding:25px 12px 12px;
+    }
+
+    .admin-nav {
+      display:flex;
+      flex-direction:column;
+      gap:7px;
+    }
+
+    .admin-nav button {
+      width:100%;
+      display:flex;
+      align-items:center;
+      gap:12px;
+      text-align:left;
+      padding:13px 14px;
+      border:1px solid transparent;
+      border-radius:12px;
+      color:#c9bedb;
+      background:transparent;
+      font-size:13px;
+      cursor:pointer;
+      transition:.2s;
+    }
+
+    .admin-nav button:hover,
+    .admin-nav button.active {
+      color:#fff;
+      background:linear-gradient(100deg,rgba(160,103,229,.28),rgba(76,192,211,.1));
+      border-color:rgba(196,153,255,.25);
+      box-shadow:0 4px 20px rgba(126,72,190,.12);
+    }
+
+    .admin-nav .nav-icon {
+      width:22px;
+      font-size:17px;
+      text-align:center;
+    }
+
+    .admin-sidebar-bottom {
+      margin-top:auto;
+      padding-top:20px;
+    }
+
+    .admin-profile {
+      display:flex;
+      align-items:center;
+      gap:10px;
+      padding:13px 8px;
+      border-top:1px solid rgba(255,255,255,.1);
+    }
+
+    .admin-avatar {
+      width:38px;
+      height:38px;
+      border-radius:50%;
+      background:linear-gradient(135deg,#b87aff,#55cbd2);
+      display:grid;
+      place-items:center;
+      color:#180d2c;
+      font-weight:800;
+    }
+
+    .admin-profile strong {
+      display:block;
+      font-size:12px;
+    }
+
+    .admin-profile small {
+      display:block;
+      color:#9c8db1;
+      font-size:10px;
+      margin-top:3px;
+    }
+
+    .admin-main {
+      flex:1;
+      min-width:0;
+      height:100%;
+      display:flex;
+      flex-direction:column;
+      overflow:hidden;
+    }
+
+    .admin-topbar {
+      min-height:76px;
+      padding:15px 30px;
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:15px;
+      border-bottom:1px solid rgba(255,255,255,.09);
+      background:rgba(22,15,43,.88);
+    }
+
+    .admin-topbar h2 {
+      margin:0;
+      font-size:19px;
+    }
+
+    .admin-topbar p {
+      margin:5px 0 0;
+      color:#a99bbd;
+      font-size:11px;
+    }
+
+    .admin-top-actions {
+      display:flex;
+      align-items:center;
+      gap:10px;
+    }
+
+    .admin-top-actions button {
+      padding:10px 15px;
+      border-radius:10px;
+      border:1px solid rgba(255,255,255,.15);
+      color:#eee4ff;
+      background:#281a43;
+      cursor:pointer;
+    }
+
+    .admin-content {
+      flex:1;
+      overflow-y:auto;
+      padding:30px;
+    }
+
+    .admin-welcome {
+      margin-bottom:25px;
+    }
+
+    .admin-welcome .eyebrow {
+      color:#d8adff;
+      font-size:10px;
+      letter-spacing:2px;
+    }
+
+    .admin-welcome h1 {
+      font-size:27px;
+      margin:10px 0;
+    }
+
+    .admin-welcome p {
+      color:#b7a9c9;
+      font-size:13px;
+    }
+
+    .admin-stats {
+      display:grid;
+      grid-template-columns:repeat(4,minmax(0,1fr));
+      gap:16px;
+      margin-bottom:25px;
+    }
+
+    .admin-stat-card {
+      padding:22px;
+      border-radius:17px;
+      border:1px solid rgba(255,255,255,.1);
+      background:linear-gradient(140deg,#25183f,#17132e);
+    }
+
+    .admin-stat-card span {
+      display:block;
+      color:#b6a7c9;
+      font-size:12px;
+    }
+
+    .admin-stat-card strong {
+      display:block;
+      margin-top:12px;
+      font-size:29px;
+      color:#f4d69b;
+    }
+
+    .admin-panel {
+      border:1px solid rgba(255,255,255,.1);
+      border-radius:17px;
+      padding:22px;
+      background:rgba(34,24,57,.75);
+      margin-bottom:20px;
+    }
+
+    .admin-panel h3 {
+      margin:0 0 8px;
+      font-size:16px;
+    }
+
+    .admin-muted {
+      color:#ac9dbc;
+      font-size:12px;
+    }
+
+    .admin-toolbar {
+      display:flex;
+      align-items:center;
+      justify-content:space-between;
+      gap:12px;
+      flex-wrap:wrap;
+      margin:18px 0;
+    }
+
+    .admin-search {
+      min-width:220px;
+      max-width:380px;
+      width:100%;
+      padding:12px 15px;
+      color:white;
+      background:#17112c;
+      border:1px solid #4b3b67;
+      border-radius:10px;
+      outline:none;
+    }
+
+    .admin-search:focus {
+      border-color:#bb8cff;
+    }
+
+    .admin-tabs {
+      display:flex;
+      flex-wrap:wrap;
+      gap:8px;
+    }
+
+    .admin-tabs button {
+      padding:10px 15px;
+      border-radius:9px;
+      border:1px solid #4b3b67;
+      background:#211638;
+      color:#d8cce9;
+      cursor:pointer;
+      font-size:12px;
+    }
+
+    .admin-tabs button.active {
+      background:#7546a8;
+      color:white;
+      border-color:#b98be9;
+    }
+
+    .admin-table-wrap {
+      width:100%;
+      overflow-x:auto;
+    }
+
+    .admin-table {
+      width:100%;
+      border-collapse:collapse;
+      min-width:650px;
+      font-size:12px;
+    }
+
+    .admin-table th {
+      color:#bba9d2;
+      text-align:left;
+      font-weight:600;
+      padding:13px 10px;
+      border-bottom:1px solid rgba(255,255,255,.12);
+    }
+
+    .admin-table td {
+      padding:14px 10px;
+      border-bottom:1px solid rgba(255,255,255,.07);
+      color:#eee7f6;
+    }
+
+    .admin-status {
+      display:inline-block;
+      padding:5px 9px;
+      border-radius:20px;
+      font-size:10px;
+      background:#44345e;
+    }
+
+    .admin-status.pending {color:#ffdb8d;background:#574324;}
+    .admin-status.approved {color:#8ce6bd;background:#194a3c;}
+    .admin-status.rejected {color:#ff9eae;background:#562b3b;}
+
+    .admin-action {
+      border:0;
+      padding:7px 10px;
+      margin:2px;
+      border-radius:7px;
+      color:white;
+      font-size:11px;
+      cursor:pointer;
+    }
+
+    .admin-action.approve {background:#16835d;}
+    .admin-action.reject {background:#a5415c;}
+    .admin-action.restore {background:#67499b;}
+
+    .admin-empty {
+      text-align:center;
+      color:#a99bbd;
+      padding:35px 12px;
+      font-size:13px;
+    }
+
+    .admin-notice {
+      padding:13px 16px;
+      margin-bottom:18px;
+      border-radius:10px;
+      color:#d8c7f4;
+      background:rgba(143,99,198,.13);
+      border:1px solid rgba(180,135,228,.2);
+      font-size:12px;
+    }
+
+    .admin-mobile-menu {display:none;}
+
+    @media(max-width:1000px) {
+      .admin-sidebar {width:220px;min-width:220px;}
+      .admin-stats {grid-template-columns:repeat(2,minmax(0,1fr));}
+      .admin-content {padding:22px;}
+    }
+
+    @media(max-width:700px) {
+      #adminDashboard {display:block;overflow:auto;}
+      .admin-sidebar {
+        width:100%;
+        min-width:0;
+        height:auto;
+        padding:12px;
+        border-right:0;
+        border-bottom:1px solid rgba(255,255,255,.1);
+      }
+      .admin-brand {padding:4px 5px 12px;}
+      .admin-menu-label {padding:12px 5px 8px;}
+      .admin-nav {
+        flex-direction:row;
+        overflow-x:auto;
+        padding-bottom:5px;
+      }
+      .admin-nav button {
+        width:auto;
+        min-width:max-content;
+        padding:10px 12px;
+      }
+      .admin-nav .nav-icon {width:auto;}
+      .admin-sidebar-bottom {display:none;}
+      .admin-main {height:auto;min-height:65vh;}
+      .admin-topbar {padding:14px 16px;}
+      .admin-content {padding:16px;}
+      .admin-stats {gap:9px;}
+      .admin-stat-card {padding:15px;}
+      .admin-stat-card strong {font-size:23px;}
+      .admin-welcome h1 {font-size:22px;}
+      .admin-search {max-width:none;}
+    }
+  `;
+
+  document.head.appendChild(style);
+}
+
+// 17. OPEN FULL-SCREEN TEACHER DASHBOARD
 async function openTeacherDashboard(profile) {
-  if (!authPanel) return;
+  currentProfile = profile;
 
-  authPanel.innerHTML = `
-    <div class="auth-form" style="max-width:100%;text-align:left;">
-      <h3 style="text-align:center;">
-        QUYNH HANZII WORLD
-      </h3>
+  closeModal();
+  addDashboardStyles();
 
-      <p style="text-align:center;color:#c9bfd9;">
-        Xin chào, ${escapeHTML(profile.full_name || "Giáo viên")}
+  document.querySelector(".site-header")?.style.setProperty("display", "none");
+  document.querySelector("body > main")?.style.setProperty("display", "none");
+  document.querySelector(".site-footer")?.style.setProperty("display", "none");
+
+  document.querySelectorAll(".page-glow").forEach(element => {
+    element.style.display = "none";
+  });
+
+  let dashboard = document.getElementById("adminDashboard");
+
+  if (!dashboard) {
+    dashboard = document.createElement("div");
+    dashboard.id = "adminDashboard";
+    document.body.appendChild(dashboard);
+  }
+
+  document.body.style.overflow = "hidden";
+
+  dashboard.innerHTML = `
+    <aside class="admin-sidebar">
+
+      <div class="admin-brand">
+        <div class="admin-brand-symbol">琼</div>
+        <div>
+          <strong>QUYNH HANZII</strong>
+          <small>TEACHER MANAGEMENT</small>
+        </div>
+      </div>
+
+      <div class="admin-menu-label">MENU QUẢN TRỊ</div>
+
+      <nav class="admin-nav">
+        <button data-page="overview" onclick="navigateDashboard('overview')">
+          <span class="nav-icon">⌂</span> Tổng quan
+        </button>
+
+        <button data-page="students" onclick="navigateDashboard('students')">
+          <span class="nav-icon">♙</span> Quản lý học sinh
+        </button>
+
+        <button data-page="classes" onclick="navigateDashboard('classes')">
+          <span class="nav-icon">▤</span> Quản lý lớp học
+        </button>
+
+        <button data-page="assignments" onclick="navigateDashboard('assignments')">
+          <span class="nav-icon">✎</span> Bài tập
+        </button>
+
+        <button data-page="tests" onclick="navigateDashboard('tests')">
+          <span class="nav-icon">▣</span> Bài kiểm tra
+        </button>
+
+        <button data-page="materials" onclick="navigateDashboard('materials')">
+          <span class="nav-icon">▧</span> Tài liệu
+        </button>
+
+        <button data-page="submissions" onclick="navigateDashboard('submissions')">
+          <span class="nav-icon">✉</span> Bài nộp
+        </button>
+
+        <button data-page="settings" onclick="navigateDashboard('settings')">
+          <span class="nav-icon">⚙</span> Cài đặt
+        </button>
+      </nav>
+
+      <div class="admin-sidebar-bottom">
+        <div class="admin-profile">
+          <div class="admin-avatar">
+            ${escapeHTML((profile.full_name || "G").charAt(0).toUpperCase())}
+          </div>
+          <div>
+            <strong>${escapeHTML(profile.full_name || "Giáo viên")}</strong>
+            <small>${profile.role === "admin" ? "Quản trị viên" : "Giáo viên"}</small>
+          </div>
+        </div>
+      </div>
+
+    </aside>
+
+    <section class="admin-main">
+
+      <header class="admin-topbar">
+        <div>
+          <h2 id="adminPageTitle">Tổng quan</h2>
+          <p>QUYNH HANZII WORLD · Không gian quản trị</p>
+        </div>
+
+        <div class="admin-top-actions">
+          <button onclick="loadDashboardPage()">↻ Làm mới</button>
+          <button onclick="handleLogout()">Đăng xuất ↗</button>
+        </div>
+      </header>
+
+      <div class="admin-content" id="adminContent">
+        <div class="admin-empty">Đang tải bảng điều khiển...</div>
+      </div>
+
+    </section>
+  `;
+
+  await navigateDashboard("overview");
+}
+
+// 18. DASHBOARD NAVIGATION
+async function navigateDashboard(page) {
+  activeDashboardPage = page;
+
+  document.querySelectorAll(".admin-nav button").forEach(button => {
+    button.classList.toggle("active", button.dataset.page === page);
+  });
+
+  const titles = {
+    overview: "Tổng quan",
+    students: "Quản lý học sinh",
+    classes: "Quản lý lớp học",
+    assignments: "Quản lý bài tập",
+    tests: "Quản lý bài kiểm tra",
+    materials: "Kho tài liệu",
+    submissions: "Quản lý bài nộp",
+    settings: "Cài đặt hệ thống"
+  };
+
+  const title = document.getElementById("adminPageTitle");
+  if (title) title.textContent = titles[page] || "Quản trị";
+
+  await loadDashboardPage();
+}
+
+// 19. LOAD DASHBOARD PAGE
+async function loadDashboardPage() {
+  const content = document.getElementById("adminContent");
+  if (!content) return;
+
+  if (activeDashboardPage === "overview") {
+    await renderOverview();
+    return;
+  }
+
+  if (activeDashboardPage === "students") {
+    await renderStudentManagement();
+    return;
+  }
+
+  const descriptions = {
+    classes: "Tạo lớp học, phân công học sinh và quản lý danh sách lớp.",
+    assignments: "Tạo bài tập, thêm câu hỏi, hình ảnh và âm thanh.",
+    tests: "Tạo bài kiểm tra và thiết lập thời gian làm bài.",
+    materials: "Tải lên và quản lý tài liệu học tập.",
+    submissions: "Theo dõi bài làm, chấm điểm và gửi nhận xét.",
+    settings: "Quản lý thông tin và thiết lập hệ thống."
+  };
+
+  content.innerHTML = `
+    <div class="admin-welcome">
+      <div class="eyebrow">QUYNH HANZII WORLD</div>
+      <h1>${titlesForPage(activeDashboardPage)}</h1>
+      <p>${descriptions[activeDashboardPage] || ""}</p>
+    </div>
+
+    <div class="admin-panel">
+      <h3>Chức năng đang được xây dựng</h3>
+      <p class="admin-muted">
+        Khu vực này sẽ được triển khai ở giai đoạn tiếp theo.
+        Dữ liệu và chức năng sẽ được kết nối trực tiếp với Supabase.
       </p>
+    </div>
+  `;
+}
 
-      <h3 style="text-align:center;color:#f5d68a;">
-        Quản lý học sinh
-      </h3>
+function titlesForPage(page) {
+  const titles = {
+    classes: "Quản lý lớp học",
+    assignments: "Quản lý bài tập",
+    tests: "Quản lý bài kiểm tra",
+    materials: "Kho tài liệu",
+    submissions: "Quản lý bài nộp",
+    settings: "Cài đặt hệ thống"
+  };
 
-      <div id="studentStats"
-        style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0;">
-        <div class="student-stat">
-          <strong id="countPending">...</strong>
-          <span>Chờ duyệt</span>
-        </div>
-        <div class="student-stat">
-          <strong id="countApproved">...</strong>
-          <span>Đã duyệt</span>
-        </div>
-        <div class="student-stat">
-          <strong id="countRejected">...</strong>
-          <span>Từ chối</span>
-        </div>
+  return titles[page] || "Quản trị";
+}
+
+// 20. OVERVIEW
+async function renderOverview() {
+  const content = document.getElementById("adminContent");
+  if (!content) return;
+
+  content.innerHTML = `
+    <div class="admin-welcome">
+      <div class="eyebrow">WELCOME BACK</div>
+      <h1>Xin chào, ${escapeHTML(currentProfile?.full_name || "Giáo viên")} ✨</h1>
+      <p>Chào mừng bạn đến với trung tâm quản trị QUYNH HANZII WORLD.</p>
+    </div>
+
+    <div class="admin-stats">
+      <div class="admin-stat-card">
+        <span>Tổng học sinh</span>
+        <strong id="overviewTotal">...</strong>
       </div>
-
-      <input id="studentSearch" type="search"
-        placeholder="Tìm theo tên hoặc email..."
-        style="width:100%;padding:12px;border-radius:10px;margin:10px 0;">
-
-      <div style="display:flex;gap:6px;flex-wrap:wrap;margin:10px 0;">
-        <button class="student-tab" onclick="filterStudents('pending')">
-          Chờ duyệt
-        </button>
-        <button class="student-tab" onclick="filterStudents('approved')">
-          Đã duyệt
-        </button>
-        <button class="student-tab" onclick="filterStudents('rejected')">
-          Đã từ chối
-        </button>
+      <div class="admin-stat-card">
+        <span>Chờ duyệt</span>
+        <strong id="overviewPending">...</strong>
       </div>
-
-      <div id="studentList">
-        <p style="text-align:center;">Đang tải danh sách...</p>
+      <div class="admin-stat-card">
+        <span>Đã duyệt</span>
+        <strong id="overviewApproved">...</strong>
       </div>
+      <div class="admin-stat-card">
+        <span>Đã từ chối</span>
+        <strong id="overviewRejected">...</strong>
+      </div>
+    </div>
 
-      <button class="auth-submit" onclick="loadStudents()">
-        ↻ Làm mới danh sách
-      </button>
-
-      <button class="auth-back" onclick="handleLogout()">
-        Đăng xuất
+    <div class="admin-panel">
+      <h3>Quản lý học sinh</h3>
+      <p class="admin-muted">
+        Theo dõi tài khoản mới đăng ký và phê duyệt quyền truy cập học tập.
+      </p>
+      <br>
+      <button class="admin-tabs active"
+        onclick="navigateDashboard('students')">
+        Mở quản lý học sinh →
       </button>
     </div>
 
-    <style>
-      .student-stat {
-        background:rgba(255,255,255,.08);
-        border:1px solid rgba(255,255,255,.14);
-        border-radius:12px;
-        padding:12px 5px;
-        text-align:center;
-      }
-      .student-stat strong {
-        display:block;
-        color:#f5d68a;
-        font-size:23px;
-      }
-      .student-stat span {
-        color:#d5cce4;
-        font-size:11px;
-      }
-      .student-tab {
-        flex:1;
-        min-width:85px;
-        padding:9px 5px;
-        border:1px solid #8b6fc1;
-        border-radius:9px;
-        background:#30204c;
-        color:white;
-        cursor:pointer;
-      }
-      .student-card {
-        background:rgba(255,255,255,.07);
-        border:1px solid rgba(255,255,255,.13);
-        border-radius:12px;
-        padding:12px;
-        margin:9px 0;
-        overflow-wrap:anywhere;
-      }
-      .student-card p {
-        color:#d8cfe6;
-        font-size:12px;
-        margin:6px 0;
-      }
-      .student-action {
-        border:0;
-        border-radius:8px;
-        padding:8px 12px;
-        margin:5px 4px 0 0;
-        cursor:pointer;
-        color:white;
-      }
-      .student-approve {background:#16845c;}
-      .student-reject {background:#a83f58;}
-      .student-restore {background:#6650a5;}
-      .student-action:disabled {opacity:.5;cursor:wait;}
-    </style>
+    <div class="admin-panel">
+      <h3>Thông tin hệ thống</h3>
+      <p class="admin-muted">
+        Tài khoản: ${escapeHTML(currentProfile?.email || "")}
+      </p>
+      <p class="admin-muted">
+        Quyền truy cập: ${currentProfile?.role === "admin" ? "Quản trị viên" : "Giáo viên"}
+      </p>
+    </div>
   `;
 
-  const search = document.getElementById("studentSearch");
-  search.addEventListener("input", renderStudents);
+  try {
+    const { data, error } = await supabaseClient
+      .from("profiles")
+      .select("id, approval_status")
+      .eq("role", "student");
 
-  showMessage("");
+    if (error) throw error;
+
+    const students = data || [];
+
+    setText("overviewTotal", students.length);
+    setText("overviewPending",
+      students.filter(s => s.approval_status === "pending").length);
+    setText("overviewApproved",
+      students.filter(s => s.approval_status === "approved").length);
+    setText("overviewRejected",
+      students.filter(s => s.approval_status === "rejected").length);
+
+  } catch (error) {
+    setText("overviewTotal", "!");
+    setText("overviewPending", "!");
+    setText("overviewApproved", "!");
+    setText("overviewRejected", "!");
+  }
+}
+
+// 21. STUDENT MANAGEMENT PAGE
+async function renderStudentManagement() {
+  const content = document.getElementById("adminContent");
+  if (!content) return;
+
+  content.innerHTML = `
+    <div class="admin-welcome">
+      <div class="eyebrow">STUDENT MANAGEMENT</div>
+      <h1>Quản lý học sinh</h1>
+      <p>Duyệt tài khoản và quản lý danh sách học sinh của bạn.</p>
+    </div>
+
+    <div class="admin-notice">
+      ✦ Học sinh đăng ký mới sẽ ở trạng thái chờ duyệt cho đến khi giáo viên phê duyệt.
+    </div>
+
+    <div class="admin-stats">
+      <div class="admin-stat-card">
+        <span>Tổng học sinh</span>
+        <strong id="studentTotal">...</strong>
+      </div>
+      <div class="admin-stat-card">
+        <span>Chờ duyệt</span>
+        <strong id="studentPending">...</strong>
+      </div>
+      <div class="admin-stat-card">
+        <span>Đã duyệt</span>
+        <strong id="studentApproved">...</strong>
+      </div>
+      <div class="admin-stat-card">
+        <span>Đã từ chối</span>
+        <strong id="studentRejected">...</strong>
+      </div>
+    </div>
+
+    <div class="admin-panel">
+      <h3>Danh sách tài khoản</h3>
+      <p class="admin-muted">Tìm kiếm và quản lý trạng thái học sinh.</p>
+
+      <div class="admin-toolbar">
+        <input class="admin-search" id="studentSearch"
+          type="search" placeholder="Tìm theo tên hoặc email...">
+
+        <div class="admin-tabs">
+          <button data-filter="pending"
+            onclick="filterStudents('pending')">Chờ duyệt</button>
+          <button data-filter="approved"
+            onclick="filterStudents('approved')">Đã duyệt</button>
+          <button data-filter="rejected"
+            onclick="filterStudents('rejected')">Đã từ chối</button>
+          <button data-filter="all"
+            onclick="filterStudents('all')">Tất cả</button>
+        </div>
+      </div>
+
+      <div class="admin-table-wrap" id="studentTable">
+        <div class="admin-empty">Đang tải danh sách học sinh...</div>
+      </div>
+    </div>
+  `;
+
+  document.getElementById("studentSearch")
+    .addEventListener("input", renderStudentTable);
+
+  currentStudentFilter = "pending";
   await loadStudents();
 }
 
-// 17. LOAD STUDENTS
+// 22. LOAD STUDENTS
 async function loadStudents() {
-  const list = document.getElementById("studentList");
-  if (!list || !currentProfile) return;
+  const table = document.getElementById("studentTable");
+  if (!table || !currentProfile) return;
 
-  list.innerHTML = `<p style="text-align:center;">Đang tải dữ liệu...</p>`;
+  table.innerHTML = `<div class="admin-empty">Đang tải dữ liệu...</div>`;
 
   try {
     const { data, error } = await supabaseClient
@@ -564,120 +1198,146 @@ async function loadStudents() {
     allStudents = data || [];
 
     updateStudentCounts();
-    renderStudents();
+    renderStudentTable();
+
   } catch (error) {
-    list.innerHTML = `
-      <p style="color:#ff9ba9;text-align:center;">
-        Không tải được danh sách học sinh.
-      </p>
-      <p style="color:#c9bfd9;font-size:12px;">
+    table.innerHTML = `
+      <div class="admin-empty">
+        Không thể tải danh sách học sinh.<br><br>
         ${escapeHTML(error.message)}
-      </p>
+      </div>
     `;
   }
 }
 
-// 18. UPDATE COUNTS
+// 23. UPDATE STUDENT COUNTS
 function updateStudentCounts() {
   const count = status =>
-    allStudents.filter(student => student.approval_status === status).length;
+    allStudents.filter(s => s.approval_status === status).length;
 
-  const pending = document.getElementById("countPending");
-  const approved = document.getElementById("countApproved");
-  const rejected = document.getElementById("countRejected");
-
-  if (pending) pending.textContent = count("pending");
-  if (approved) approved.textContent = count("approved");
-  if (rejected) rejected.textContent = count("rejected");
+  setText("studentTotal", allStudents.length);
+  setText("studentPending", count("pending"));
+  setText("studentApproved", count("approved"));
+  setText("studentRejected", count("rejected"));
 }
 
-// 19. FILTER STUDENTS
+// 24. FILTER STUDENTS
 function filterStudents(status) {
   currentStudentFilter = status;
-  renderStudents();
+
+  document.querySelectorAll(".admin-tabs button[data-filter]")
+    .forEach(button => {
+      button.classList.toggle(
+        "active",
+        button.dataset.filter === status
+      );
+    });
+
+  renderStudentTable();
 }
 
-// 20. RENDER STUDENT LIST
-function renderStudents() {
-  const list = document.getElementById("studentList");
-  const search = document.getElementById("studentSearch");
+// 25. RENDER STUDENT TABLE
+function renderStudentTable() {
+  const table = document.getElementById("studentTable");
+  if (!table) return;
 
-  if (!list) return;
-
-  const keyword = (search?.value || "").trim().toLowerCase();
+  const keyword = (
+    document.getElementById("studentSearch")?.value || ""
+  ).trim().toLowerCase();
 
   const students = allStudents.filter(student => {
     const matchesStatus =
+      currentStudentFilter === "all" ||
       student.approval_status === currentStudentFilter;
 
-    const matchesKeyword =
+    const matchesSearch =
       (student.full_name || "").toLowerCase().includes(keyword) ||
       (student.email || "").toLowerCase().includes(keyword);
 
-    return matchesStatus && matchesKeyword;
+    return matchesStatus && matchesSearch;
   });
 
   if (!students.length) {
-    list.innerHTML = `
-      <p style="text-align:center;color:#c9bfd9;padding:20px;">
-        Không có học sinh trong danh sách này.
-      </p>
+    table.innerHTML = `
+      <div class="admin-empty">
+        Không có học sinh phù hợp trong danh sách này.
+      </div>
     `;
     return;
   }
 
-  list.innerHTML = students.map(student => {
-    let actions = "";
+  table.innerHTML = `
+    <table class="admin-table">
+      <thead>
+        <tr>
+          <th>Học sinh</th>
+          <th>Email</th>
+          <th>Ngày đăng ký</th>
+          <th>Trạng thái</th>
+          <th>Thao tác</th>
+        </tr>
+      </thead>
 
-    if (student.approval_status === "pending") {
-      actions = `
-        <button class="student-action student-approve"
-          onclick="changeStudentStatus('${student.id}','approved')">
-          ✓ Duyệt
-        </button>
-        <button class="student-action student-reject"
-          onclick="changeStudentStatus('${student.id}','rejected')">
-          ✕ Từ chối
-        </button>
-      `;
-    } else if (student.approval_status === "rejected") {
-      actions = `
-        <button class="student-action student-restore"
-          onclick="changeStudentStatus('${student.id}','approved')">
-          Khôi phục và duyệt
-        </button>
-      `;
-    } else {
-      actions = `
-        <button class="student-action student-reject"
-          onclick="changeStudentStatus('${student.id}','rejected')">
-          Thu hồi phê duyệt
-        </button>
-      `;
-    }
-
-    return `
-      <div class="student-card">
-        <strong style="color:#f5d68a;">
-          ${escapeHTML(student.full_name || "Chưa có tên")}
-        </strong>
-        <p>Email: ${escapeHTML(student.email || "")}</p>
-        <p>Ngày tạo: ${formatDate(student.created_at)}</p>
-        <p>Trạng thái: ${statusLabel(student.approval_status)}</p>
-        <div>${actions}</div>
-      </div>
-    `;
-  }).join("");
+      <tbody>
+        ${students.map(student => `
+          <tr>
+            <td>${escapeHTML(student.full_name || "Chưa có tên")}</td>
+            <td>${escapeHTML(student.email || "")}</td>
+            <td>${formatDate(student.created_at)}</td>
+            <td>
+              <span class="admin-status ${student.approval_status}">
+                ${statusLabel(student.approval_status)}
+              </span>
+            </td>
+            <td>${studentActions(student)}</td>
+          </tr>
+        `).join("")}
+      </tbody>
+    </table>
+  `;
 }
 
-// 21. CHANGE STUDENT STATUS
+// 26. STUDENT ACTION BUTTONS
+function studentActions(student) {
+  if (student.approval_status === "pending") {
+    return `
+      <button class="admin-action approve"
+        onclick="changeStudentStatus('${student.id}','approved')">
+        Duyệt
+      </button>
+      <button class="admin-action reject"
+        onclick="changeStudentStatus('${student.id}','rejected')">
+        Từ chối
+      </button>
+    `;
+  }
+
+  if (student.approval_status === "rejected") {
+    return `
+      <button class="admin-action restore"
+        onclick="changeStudentStatus('${student.id}','approved')">
+        Khôi phục
+      </button>
+    `;
+  }
+
+  return `
+    <button class="admin-action reject"
+      onclick="changeStudentStatus('${student.id}','rejected')">
+      Thu hồi duyệt
+    </button>
+  `;
+}
+
+// 27. CHANGE STUDENT STATUS
 async function changeStudentStatus(studentId, newStatus) {
   if (!currentProfile ||
       !["teacher", "admin"].includes(currentProfile.role)) {
-    return showMessage("Bạn không có quyền thực hiện thao tác này.");
+    alert("Bạn không có quyền thực hiện thao tác này.");
+    return;
   }
 
-  const student = allStudents.find(item => item.id === studentId);
+  const student = allStudents.find(s => s.id === studentId);
   if (!student) return;
 
   const action = newStatus === "approved" ? "duyệt" : "từ chối";
@@ -699,41 +1359,24 @@ async function changeStudentStatus(studentId, newStatus) {
 
     if (!data) {
       throw new Error(
-        "Không cập nhật được. Có thể chính sách RLS chưa cấp quyền cho giáo viên."
+        "Không cập nhật được. Quyền RLS của bảng profiles có thể chưa cho phép thao tác này."
       );
     }
 
-    showMessage(
+    alert(
       newStatus === "approved"
         ? "Đã duyệt tài khoản học sinh."
         : "Đã cập nhật trạng thái từ chối."
     );
 
     await loadStudents();
+
   } catch (error) {
-    showMessage("Lỗi: " + getFriendlyError(error));
+    alert("Lỗi: " + getFriendlyError(error));
   }
 }
 
-// 22. STUDENT STATUS LABEL
-function statusLabel(status) {
-  const labels = {
-    pending: "Đang chờ duyệt",
-    approved: "Đã được duyệt",
-    rejected: "Đã từ chối"
-  };
-
-  return labels[status] || status;
-}
-
-// 23. FORMAT DATE
-function formatDate(value) {
-  if (!value) return "Không rõ";
-
-  return new Date(value).toLocaleDateString("vi-VN");
-}
-
-// 24. CHECK EXISTING SESSION
+// 28. EXISTING SESSION
 async function checkExistingSession() {
   if (!isConfigured()) return;
 
@@ -754,55 +1397,61 @@ async function checkExistingSession() {
 
     if (profileError || !profile) return;
 
-    if (
-      profile.approval_status !== "approved" ||
-      !["student", "teacher", "admin"].includes(profile.role)
-    ) return;
+    if (profile.approval_status !== "approved") return;
 
     currentProfile = profile;
-    openModal();
 
     if (profile.role === "student") {
+      openModal();
       await openStudentDashboard(profile);
-    } else {
+    } else if (["teacher", "admin"].includes(profile.role)) {
       await openTeacherDashboard(profile);
     }
+
   } catch (error) {
     console.error("Session check:", error);
   }
 }
 
-// 25. LOGOUT
+// 29. LOGOUT
 async function handleLogout() {
   if (!supabaseClient) return;
 
   const { error } = await supabaseClient.auth.signOut();
 
   if (error) {
-    showMessage("Không thể đăng xuất. Vui lòng thử lại.");
+    alert("Không thể đăng xuất. Vui lòng thử lại.");
     return;
   }
 
   currentProfile = null;
   allStudents = [];
 
+  document.getElementById("adminDashboard")?.remove();
+
+  document.querySelector(".site-header")?.style.removeProperty("display");
+  document.querySelector("body > main")?.style.removeProperty("display");
+  document.querySelector(".site-footer")?.style.removeProperty("display");
+
+  document.querySelectorAll(".page-glow").forEach(element => {
+    element.style.removeProperty("display");
+  });
+
+  document.body.style.overflow = "";
+
   if (authPanel) authPanel.innerHTML = "";
   showMessage("Bạn đã đăng xuất.");
+  openModal();
   showStudentOptions();
 }
 
-// 26. RESET
+// 30. RESET AUTH PANEL
 function resetAuthPanel() {
   if (authPanel) authPanel.innerHTML = "";
   showMessage("");
 }
 
-// 27. MESSAGE
-function showMessage(message) {
-  if (modalMessage) modalMessage.textContent = message;
-}
-
-// 28. LOADING
+// 31. LOADING
 function setFormLoading(form, loading) {
   const button = form.querySelector('button[type="submit"]');
   if (!button) return;
@@ -817,7 +1466,30 @@ function setFormLoading(form, loading) {
     : button.dataset.originalText;
 }
 
-// 29. FRIENDLY ERRORS
+// 32. STATUS LABEL
+function statusLabel(status) {
+  const labels = {
+    pending: "Chờ duyệt",
+    approved: "Đã duyệt",
+    rejected: "Đã từ chối"
+  };
+
+  return labels[status] || status;
+}
+
+// 33. FORMAT DATE
+function formatDate(value) {
+  if (!value) return "—";
+  return new Date(value).toLocaleDateString("vi-VN");
+}
+
+// 34. SET TEXT
+function setText(id, value) {
+  const element = document.getElementById(id);
+  if (element) element.textContent = value;
+}
+
+// 35. FRIENDLY ERRORS
 function getFriendlyError(error) {
   const message = error?.message || "";
 
@@ -829,10 +1501,6 @@ function getFriendlyError(error) {
     return "Email này đã được đăng ký.";
   }
 
-  if (message.includes("Password should be")) {
-    return "Mật khẩu chưa đáp ứng yêu cầu.";
-  }
-
   if (message.includes("Email not confirmed")) {
     return "Bạn cần xác nhận email trước khi đăng nhập.";
   }
@@ -841,13 +1509,13 @@ function getFriendlyError(error) {
     message.toLowerCase().includes("permission") ||
     message.toLowerCase().includes("row-level security")
   ) {
-    return "Supabase đang chặn thao tác do chính sách phân quyền RLS. Cần kiểm tra quyền truy cập bảng profiles.";
+    return "Supabase đang chặn thao tác do chính sách phân quyền RLS.";
   }
 
   return message || "Đã xảy ra lỗi. Vui lòng thử lại.";
 }
 
-// 30. SAFE HTML
+// 36. SAFE HTML
 function escapeHTML(value) {
   return String(value).replace(/[&<>"']/g, character => ({
     "&": "&amp;",
@@ -858,7 +1526,7 @@ function escapeHTML(value) {
   })[character]);
 }
 
-// 31. EXPOSE FUNCTIONS
+// 37. EXPOSE FUNCTIONS
 window.openModal = openModal;
 window.closeModal = closeModal;
 window.closeModalOutside = closeModalOutside;
@@ -868,6 +1536,8 @@ window.showStudentRegister = showStudentRegister;
 window.showTeacherLogin = showTeacherLogin;
 window.handleLogout = handleLogout;
 window.resetAuthPanel = resetAuthPanel;
+window.navigateDashboard = navigateDashboard;
+window.loadDashboardPage = loadDashboardPage;
 window.filterStudents = filterStudents;
 window.loadStudents = loadStudents;
 window.changeStudentStatus = changeStudentStatus;
