@@ -1,8 +1,6 @@
-
 /* =========================================================
    QUYNH HANZII WORLD
-   APP.JS - AUTHENTICATION + TEACHER DASHBOARD
-   STUDENTS + COURSES + CLASSES + SCHEDULES + ENROLLMENT
+   APP.JS - AUTHENTICATION + STUDENT & TEACHER DASHBOARD
 ========================================================= */
 
 
@@ -11,18 +9,12 @@
 ========================================================= */
 
 const SUPABASE_URL = "https://auhbjqdvfmyjllqqnmbf.supabase.co";
+const SUPABASE_KEY = "sb_publishable_BLvWmoKq2C5F2tjNPUnGHw_GRWbCq7_";
 
-const SUPABASE_PUBLISHABLE_KEY =
-  "sb_publishable_BLvWmoKq2C5F2tjNPUnGHw_GRWbCq7_";
-
-let supabaseClient = null;
-
-if (window.supabase) {
-  supabaseClient = window.supabase.createClient(
-    SUPABASE_URL,
-    SUPABASE_PUBLISHABLE_KEY
-  );
-}
+const supabaseClient = window.supabase.createClient(
+  SUPABASE_URL,
+  SUPABASE_KEY
+);
 
 
 /* =========================================================
@@ -41,92 +33,81 @@ let activeDashboardPage = "overview";
 
 
 /* =========================================================
-   3. PAGE ELEMENTS
+   3. BASIC HELPERS
 ========================================================= */
 
-const modal = document.getElementById("loginModal");
-const authPanel = document.getElementById("authPanel");
-const modalMessage = document.getElementById("modalMessage");
+const $ = id => document.getElementById(id);
 
-const menuToggle = document.getElementById("menuToggle");
-const mainNav = document.getElementById("mainNav");
-
-
-/* =========================================================
-   4. INITIALIZE
-========================================================= */
-
-document.addEventListener("DOMContentLoaded", () => {
-  const year = document.getElementById("currentYear");
-
-  if (year) {
-    year.textContent = new Date().getFullYear();
-  }
-
-  if (menuToggle && mainNav) {
-    menuToggle.addEventListener("click", () => {
-      mainNav.classList.toggle("open");
-    });
-  }
-
-  checkExistingSession();
-});
-
-
-/* =========================================================
-   5. COMMON HELPERS
-========================================================= */
-
-function isConfigured() {
-  return Boolean(
-    supabaseClient &&
-    SUPABASE_URL &&
-    SUPABASE_PUBLISHABLE_KEY
-  );
+function setText(id, value) {
+  const element = $(id);
+  if (element) element.textContent = value ?? "";
 }
 
 function escapeHTML(value) {
-  return String(value ?? "").replace(/[&<>"']/g, character => ({
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
     "&": "&amp;",
     "<": "&lt;",
     ">": "&gt;",
     '"': "&quot;",
     "'": "&#039;"
-  })[character]);
+  })[char]);
 }
 
-function setText(id, value) {
-  const element = document.getElementById(id);
+function showMessage(message, type = "info") {
+  let box = $("appMessage");
 
-  if (element) {
-    element.textContent = value;
+  if (!box) {
+    box = document.createElement("div");
+    box.id = "appMessage";
+    box.style.cssText = `
+      position:fixed;
+      top:20px;
+      right:20px;
+      z-index:99999;
+      max-width:360px;
+      padding:14px 20px;
+      border-radius:12px;
+      color:white;
+      font-size:14px;
+      box-shadow:0 8px 25px #0003;
+    `;
+    document.body.appendChild(box);
   }
+
+  const colors = {
+    success: "#198754",
+    error: "#dc3545",
+    warning: "#d18b18",
+    info: "#6650a4"
+  };
+
+  box.style.background = colors[type] || colors.info;
+  box.textContent = message;
+  box.style.display = "block";
+
+  clearTimeout(box.hideTimer);
+  box.hideTimer = setTimeout(() => {
+    box.style.display = "none";
+  }, 4000);
+}
+
+function showLoading(button, loading, originalText = "Xác nhận") {
+  if (!button) return;
+
+  button.disabled = loading;
+  button.textContent = loading ? "Đang xử lý..." : originalText;
 }
 
 function formatDate(value) {
   if (!value) return "—";
 
-  const date = new Date(value);
-
-  if (Number.isNaN(date.getTime())) {
-    return String(value);
-  }
-
-  return date.toLocaleDateString("vi-VN");
+  return new Date(value).toLocaleDateString("vi-VN");
 }
 
-function statusLabel(status) {
-  const labels = {
-    pending: "Chờ duyệt",
-    approved: "Đã duyệt",
-    rejected: "Đã từ chối"
-  };
+function friendlyError(error) {
+  if (!error) return "Đã xảy ra lỗi.";
 
-  return labels[status] || status || "Không xác định";
-}
-
-function getFriendlyError(error) {
-  const message = String(error?.message || "");
+  const message = error.message || String(error);
 
   if (message.includes("Invalid login credentials")) {
     return "Email hoặc mật khẩu không chính xác.";
@@ -136,1282 +117,568 @@ function getFriendlyError(error) {
     return "Email này đã được đăng ký.";
   }
 
-  if (message.includes("Email not confirmed")) {
-    return "Bạn cần xác nhận email trước khi đăng nhập.";
+  if (message.includes("Failed to fetch")) {
+    return "Không thể kết nối máy chủ. Vui lòng kiểm tra mạng.";
   }
 
-  if (
-    message.toLowerCase().includes("permission") ||
-    message.toLowerCase().includes("row-level security")
-  ) {
-    return "Supabase đang chặn thao tác do chính sách phân quyền RLS.";
-  }
-
-  if (message.includes("duplicate key")) {
-    return "Dữ liệu này đã tồn tại.";
-  }
-
-  return message || "Đã xảy ra lỗi. Vui lòng thử lại.";
+  return message;
 }
 
-function setFormLoading(form, loading) {
-  const button = form?.querySelector('button[type="submit"]');
-
-  if (!button) return;
-
-  if (!button.dataset.originalText) {
-    button.dataset.originalText = button.textContent;
-  }
-
-  button.disabled = loading;
-
-  button.textContent = loading
-    ? "Đang xử lý..."
-    : button.dataset.originalText;
+function isConfigured() {
+  return Boolean(
+    SUPABASE_URL &&
+    SUPABASE_KEY &&
+    window.supabase
+  );
 }
 
 
 /* =========================================================
-   6. LOGIN MODAL
+   4. AUTHENTICATION - REGISTER STUDENT
 ========================================================= */
 
-function openModal() {
-  if (!modal) return;
+async function registerStudent(event) {
+  if (event) event.preventDefault();
 
-  modal.classList.add("active");
-  document.body.style.overflow = "hidden";
+  const fullName =
+    $("registerName")?.value.trim() ||
+    $("studentRegisterName")?.value.trim();
 
-  if (authPanel) authPanel.innerHTML = "";
+  const email =
+    $("registerEmail")?.value.trim() ||
+    $("studentRegisterEmail")?.value.trim();
 
-  showMessage("");
-}
+  const password =
+    $("registerPassword")?.value ||
+    $("studentRegisterPassword")?.value;
 
-function closeModal() {
-  if (!modal) return;
-
-  modal.classList.remove("active");
-  document.body.style.overflow = "";
-}
-
-function closeModalOutside(event) {
-  if (event.target === modal) {
-    closeModal();
-  }
-}
-
-function showMessage(message) {
-  if (modalMessage) {
-    modalMessage.textContent = message || "";
-  }
-}
-
-function resetAuthPanel() {
-  if (authPanel) {
-    authPanel.innerHTML = "";
-  }
-
-  showMessage("");
-}
-
-function showStudentOptions() {
-  if (!authPanel) return;
-
-  authPanel.innerHTML = `
-    <div class="auth-form">
-      <h3>Khu vực học sinh</h3>
-
-      <button class="auth-submit"
-        onclick="showStudentLogin()">
-        Đăng nhập học sinh
-      </button>
-
-      <button class="auth-submit"
-        onclick="showStudentRegister()">
-        Đăng ký tài khoản mới
-      </button>
-
-      <button class="auth-back"
-        onclick="resetAuthPanel()">
-        ← Quay lại
-      </button>
-    </div>
-  `;
-
-  showMessage("");
-}
-
-
-/* =========================================================
-   7. STUDENT LOGIN FORM
-========================================================= */
-
-function showStudentLogin() {
-  if (!authPanel) return;
-
-  authPanel.innerHTML = `
-    <form class="auth-form" id="studentLoginForm">
-
-      <h3>Đăng nhập học sinh</h3>
-
-      <label>Email
-        <input type="email"
-          name="email"
-          required
-          autocomplete="email"
-          placeholder="Nhập email">
-      </label>
-
-      <label>Mật khẩu
-        <input type="password"
-          name="password"
-          required
-          autocomplete="current-password"
-          placeholder="Nhập mật khẩu">
-      </label>
-
-      <button class="auth-submit" type="submit">
-        Đăng nhập
-      </button>
-
-      <div class="auth-switch">
-        Chưa có tài khoản?
-        <button type="button"
-          onclick="showStudentRegister()">
-          Đăng ký ngay
-        </button>
-      </div>
-
-      <button class="auth-back"
-        type="button"
-        onclick="showStudentOptions()">
-        ← Quay lại
-      </button>
-
-    </form>
-  `;
-
-  document.getElementById("studentLoginForm")
-    .addEventListener("submit", handleStudentLogin);
-}
-
-
-/* =========================================================
-   8. STUDENT REGISTER FORM
-========================================================= */
-
-function showStudentRegister() {
-  if (!authPanel) return;
-
-  authPanel.innerHTML = `
-    <form class="auth-form" id="studentRegisterForm">
-
-      <h3>Đăng ký học sinh</h3>
-
-      <label>Họ và tên
-        <input type="text"
-          name="full_name"
-          required
-          placeholder="Nhập họ và tên">
-      </label>
-
-      <label>Email
-        <input type="email"
-          name="email"
-          required
-          autocomplete="email"
-          placeholder="Nhập email">
-      </label>
-
-      <label>Mật khẩu
-        <input type="password"
-          name="password"
-          minlength="8"
-          required
-          autocomplete="new-password"
-          placeholder="Ít nhất 8 ký tự">
-      </label>
-
-      <label>Xác nhận mật khẩu
-        <input type="password"
-          name="confirm_password"
-          required
-          autocomplete="new-password"
-          placeholder="Nhập lại mật khẩu">
-      </label>
-
-      <button class="auth-submit" type="submit">
-        Tạo tài khoản học sinh
-      </button>
-
-      <div class="auth-switch">
-        Đã có tài khoản?
-        <button type="button"
-          onclick="showStudentLogin()">
-          Đăng nhập
-        </button>
-      </div>
-
-      <button class="auth-back"
-        type="button"
-        onclick="showStudentOptions()">
-        ← Quay lại
-      </button>
-
-    </form>
-  `;
-
-  document.getElementById("studentRegisterForm")
-    .addEventListener("submit", handleStudentRegister);
-}
-
-
-/* =========================================================
-   9. TEACHER LOGIN FORM
-========================================================= */
-
-function showTeacherLogin() {
-  if (!authPanel) return;
-
-  authPanel.innerHTML = `
-    <form class="auth-form" id="teacherLoginForm">
-
-      <h3>Đăng nhập giáo viên</h3>
-
-      <label>Email giáo viên
-        <input type="email"
-          name="email"
-          required
-          autocomplete="username"
-          placeholder="Email được cấp">
-      </label>
-
-      <label>Mật khẩu
-        <input type="password"
-          name="password"
-          required
-          autocomplete="current-password"
-          placeholder="Mật khẩu giáo viên">
-      </label>
-
-      <button class="auth-submit" type="submit">
-        Đăng nhập giáo viên
-      </button>
-
-      <button class="auth-back"
-        type="button"
-        onclick="resetAuthPanel()">
-        ← Quay lại
-      </button>
-
-    </form>
-  `;
-
-  document.getElementById("teacherLoginForm")
-    .addEventListener("submit", handleTeacherLogin);
-}
-
-
-/* =========================================================
-   10. STUDENT REGISTRATION
-========================================================= */
-
-async function handleStudentRegister(event) {
-  event.preventDefault();
-
-  if (!isConfigured()) {
-    showMessage("Chưa kết nối được Supabase.");
+  if (!fullName || !email || !password) {
+    showMessage("Vui lòng nhập đầy đủ thông tin.", "warning");
     return;
   }
 
-  const form = event.currentTarget;
-  const data = new FormData(form);
-
-  const fullName = String(data.get("full_name") || "").trim();
-  const email = String(data.get("email") || "").trim();
-  const password = String(data.get("password") || "");
-  const confirmPassword = String(data.get("confirm_password") || "");
-
-  if (!fullName) {
-    showMessage("Vui lòng nhập họ và tên.");
+  if (password.length < 6) {
+    showMessage("Mật khẩu phải có ít nhất 6 ký tự.", "warning");
     return;
   }
-
-  if (password.length < 8) {
-    showMessage("Mật khẩu cần có ít nhất 8 ký tự.");
-    return;
-  }
-
-  if (password !== confirmPassword) {
-    showMessage("Mật khẩu xác nhận không trùng khớp.");
-    return;
-  }
-
-  setFormLoading(form, true);
 
   try {
-    const { data: result, error } =
-      await supabaseClient.auth.signUp({
-        email,
-        password,
-        options: {
-          data: {
-            full_name: fullName
-          }
+    const { data, error } = await supabaseClient.auth.signUp({
+      email,
+      password,
+      options: {
+        data: {
+          full_name: fullName
         }
-      });
+      }
+    });
 
     if (error) throw error;
 
-    if (result.session) {
-      await supabaseClient.auth.signOut();
+    if (data.user) {
+      const { error: profileError } = await supabaseClient
+        .from("profiles")
+        .upsert({
+          id: data.user.id,
+          full_name: fullName,
+          email,
+          role: "student",
+          approval_status: "pending"
+        });
+
+      if (profileError) {
+        console.error("Profile creation:", profileError);
+      }
     }
 
-    showPendingStatus();
+    showMessage(
+      "Đăng ký thành công! Tài khoản đang chờ giáo viên phê duyệt.",
+      "success"
+    );
+
+    closeAuthModal();
 
   } catch (error) {
-    showMessage(getFriendlyError(error));
-  } finally {
-    setFormLoading(form, false);
+    console.error(error);
+    showMessage(friendlyError(error), "error");
   }
 }
 
 
 /* =========================================================
-   11. STUDENT LOGIN
+   5. AUTHENTICATION - STUDENT LOGIN
 ========================================================= */
 
-async function handleStudentLogin(event) {
-  event.preventDefault();
+async function studentLogin(event) {
+  if (event) event.preventDefault();
 
-  if (!isConfigured()) {
-    showMessage("Chưa kết nối được Supabase.");
+  const email =
+    $("loginEmail")?.value.trim() ||
+    $("studentLoginEmail")?.value.trim();
+
+  const password =
+    $("loginPassword")?.value ||
+    $("studentLoginPassword")?.value;
+
+  if (!email || !password) {
+    showMessage("Vui lòng nhập email và mật khẩu.", "warning");
     return;
   }
 
-  const form = event.currentTarget;
-  const data = new FormData(form);
-
-  setFormLoading(form, true);
-
   try {
-    const { data: result, error } =
-      await supabaseClient.auth.signInWithPassword({
-        email: String(data.get("email") || "").trim(),
-        password: String(data.get("password") || "")
-      });
+    const { data, error } = await supabaseClient.auth.signInWithPassword({
+      email,
+      password
+    });
 
     if (error) throw error;
 
-    await verifyUserRole(result.user, "student");
+    await loadUserProfile(data.user.id);
 
   } catch (error) {
-    showMessage(getFriendlyError(error));
-  } finally {
-    setFormLoading(form, false);
+    console.error(error);
+    showMessage(friendlyError(error), "error");
   }
 }
 
 
 /* =========================================================
-   12. TEACHER LOGIN
+   6. AUTHENTICATION - TEACHER LOGIN
 ========================================================= */
 
-async function handleTeacherLogin(event) {
-  event.preventDefault();
+async function teacherLogin(event) {
+  if (event) event.preventDefault();
 
-  if (!isConfigured()) {
-    showMessage("Chưa kết nối được Supabase.");
+  const email =
+    $("teacherEmail")?.value.trim() ||
+    $("teacherLoginEmail")?.value.trim();
+
+  const password =
+    $("teacherPassword")?.value ||
+    $("teacherLoginPassword")?.value;
+
+  if (!email || !password) {
+    showMessage("Vui lòng nhập email và mật khẩu.", "warning");
     return;
   }
 
-  const form = event.currentTarget;
-  const data = new FormData(form);
-
-  setFormLoading(form, true);
-
   try {
-    const { data: result, error } =
-      await supabaseClient.auth.signInWithPassword({
-        email: String(data.get("email") || "").trim(),
-        password: String(data.get("password") || "")
-      });
+    const { data, error } = await supabaseClient.auth.signInWithPassword({
+      email,
+      password
+    });
 
     if (error) throw error;
 
-    await verifyUserRole(result.user, "teacher");
+    await loadUserProfile(data.user.id);
+
+    if (
+      !currentProfile ||
+      !["teacher", "admin"].includes(currentProfile.role)
+    ) {
+      await supabaseClient.auth.signOut();
+      currentProfile = null;
+
+      showMessage(
+        "Tài khoản này không có quyền truy cập khu vực giáo viên.",
+        "error"
+      );
+    }
 
   } catch (error) {
-    showMessage(getFriendlyError(error));
-  } finally {
-    setFormLoading(form, false);
+    console.error(error);
+    showMessage(friendlyError(error), "error");
   }
 }
 
 
 /* =========================================================
-   13. VERIFY USER ROLE
+   7. LOAD USER PROFILE
 ========================================================= */
 
-async function verifyUserRole(user, expectedRole) {
-  const { data: profile, error } = await supabaseClient
+async function loadUserProfile(userId) {
+  const { data, error } = await supabaseClient
     .from("profiles")
-    .select("id, full_name, email, role, approval_status")
-    .eq("id", user.id)
-    .maybeSingle();
+    .select("*")
+    .eq("id", userId)
+    .single();
 
   if (error) {
-    throw new Error("Không thể kiểm tra hồ sơ tài khoản.");
+    console.error(error);
+    showMessage("Không thể tải thông tin tài khoản.", "error");
+    return;
   }
 
-  if (!profile) {
-    await supabaseClient.auth.signOut();
-    throw new Error("Không tìm thấy hồ sơ người dùng.");
-  }
+  currentProfile = data;
 
-  if (profile.approval_status !== "approved") {
-    await supabaseClient.auth.signOut();
+  if (data.role === "student") {
+    if (data.approval_status !== "approved") {
+      await supabaseClient.auth.signOut();
 
-    if (expectedRole === "student") {
-      showPendingStatus(profile.approval_status);
+      if (data.approval_status === "rejected") {
+        showMessage("Tài khoản của bạn chưa được phê duyệt.", "error");
+      } else {
+        showMessage(
+          "Tài khoản đang chờ giáo viên phê duyệt.",
+          "warning"
+        );
+      }
+
+      currentProfile = null;
       return;
     }
 
-    throw new Error("Tài khoản giáo viên chưa được kích hoạt.");
+    openStudentDashboard(data);
+    return;
   }
 
-  if (
-    expectedRole === "student" &&
-    profile.role !== "student"
-  ) {
-    await supabaseClient.auth.signOut();
-    throw new Error("Tài khoản không thuộc khu vực học sinh.");
+  if (["teacher", "admin"].includes(data.role)) {
+    openTeacherDashboard(data);
+    return;
   }
 
-  if (
-    expectedRole === "teacher" &&
-    !["teacher", "admin"].includes(profile.role)
-  ) {
-    await supabaseClient.auth.signOut();
-    throw new Error("Tài khoản không có quyền giáo viên.");
-  }
+  await supabaseClient.auth.signOut();
+  currentProfile = null;
 
-  currentProfile = profile;
+  showMessage("Tài khoản không có quyền truy cập.", "error");
+}
 
-  if (profile.role === "student") {
-    await openStudentDashboard(profile);
-  } else {
-    closeModal();
-    await openTeacherDashboard(profile);
+
+/* =========================================================
+   8. RESTORE EXISTING SESSION
+========================================================= */
+
+async function checkExistingSession() {
+  try {
+    const { data, error } = await supabaseClient.auth.getSession();
+
+    if (error) throw error;
+
+    const session = data.session;
+
+    if (session?.user) {
+      await loadUserProfile(session.user.id);
+    }
+
+  } catch (error) {
+    console.error("Session error:", error);
   }
 }
 
 
 /* =========================================================
-   14. PENDING STATUS
+   9. AUTH MODAL
 ========================================================= */
 
-function showPendingStatus(status = "pending") {
-  if (!authPanel) return;
+function openAuthModal(type = "login") {
+  const modal = $("authModal");
 
-  const rejected = status === "rejected";
-
-  authPanel.innerHTML = `
-    <div class="auth-form">
-
-      <h3>
-        ${rejected
-          ? "Tài khoản chưa được duyệt"
-          : "Đăng ký thành công!"}
-      </h3>
-
-      <p style="color:#c9bfd9;text-align:center;">
-        ${rejected
-          ? "Vui lòng liên hệ giáo viên để được hỗ trợ."
-          : "Tài khoản đang chờ giáo viên phê duyệt. Bạn có thể đăng nhập sau khi được duyệt."}
-      </p>
-
-      <button class="auth-submit"
-        onclick="showStudentLogin()">
-        Quay lại đăng nhập
-      </button>
-
-    </div>
-  `;
-
-  showMessage("");
-}
-
-
-/* =========================================================
-   15. STUDENT DASHBOARD
-========================================================= */
-
-// MỞ TRANG HỌC SINH SAU KHI ĐĂNG NHẬP
-async function openStudentDashboard(profile) {
-  if (!profile || profile.role !== "student") {
-    throw new Error("Tài khoản không có quyền truy cập khu vực học sinh.");
-  }
-
-  currentProfile = profile;
-
-  // Đóng cửa sổ đăng nhập
   if (modal) {
+    modal.style.display = "flex";
+    modal.classList.add("active");
+  }
+
+  if (type === "register") {
+    showRegisterForm();
+  } else if (type === "teacher") {
+    showTeacherLoginForm();
+  } else {
+    showLoginForm();
+  }
+}
+
+function closeAuthModal() {
+  const modal = $("authModal");
+
+  if (modal) {
+    modal.style.display = "none";
     modal.classList.remove("active");
   }
+}
 
-  // Ẩn giao diện trang giới thiệu
-  const publicElements = [
-    document.querySelector(".site-header"),
-    document.querySelector("body > main"),
-    document.querySelector(".site-footer")
+function showLoginForm() {
+  toggleAuthForms("loginForm");
+}
+
+function showRegisterForm() {
+  toggleAuthForms("registerForm");
+}
+
+function showTeacherLoginForm() {
+  toggleAuthForms("teacherLoginForm");
+}
+
+function toggleAuthForms(activeId) {
+  const ids = [
+    "loginForm",
+    "registerForm",
+    "teacherLoginForm"
   ];
 
-  publicElements.forEach(element => {
+  ids.forEach(id => {
+    const element = $(id);
     if (element) {
-      element.style.setProperty("display", "none", "important");
+      element.style.display = id === activeId ? "block" : "none";
     }
   });
-
-  document.querySelectorAll(".page-glow").forEach(element => {
-    element.style.setProperty("display", "none", "important");
-  });
-
-  // Không để bảng giáo viên xuất hiện cùng lúc
-  document.getElementById("adminDashboard")?.remove();
-
-  // Thêm CSS trang học sinh
-  addStudentDashboardStyles();
-
-  // Tạo vùng hiển thị trang học sinh
-  let dashboard = document.getElementById("studentDashboard");
-
-  if (!dashboard) {
-    dashboard = document.createElement("div");
-    dashboard.id = "studentDashboard";
-    document.body.appendChild(dashboard);
-  }
-
-  // Ép trang học sinh hiển thị trên cùng
-  dashboard.hidden = false;
-  dashboard.style.setProperty("display", "block", "important");
-  dashboard.style.setProperty("visibility", "visible", "important");
-  dashboard.style.setProperty("opacity", "1", "important");
-  dashboard.style.setProperty("position", "fixed", "important");
-  dashboard.style.setProperty("inset", "0", "important");
-  dashboard.style.setProperty("z-index", "2147483647", "important");
-  dashboard.style.setProperty("overflow-y", "auto", "important");
-
-  document.body.style.overflow = "hidden";
-
-  // Nội dung trang học sinh
-  dashboard.innerHTML = `
-    <div class="student-shell">
-
-      <header class="student-topbar">
-        <div class="student-brand">
-          <div class="student-brand-mark">琼</div>
-          <div>
-            <strong>QUYNH HANZII WORLD</strong>
-            <small>STUDENT LEARNING SPACE</small>
-          </div>
-        </div>
-
-        <div class="student-top-actions">
-          <button onclick="loadStudentDashboard()">
-            ↻ Làm mới
-          </button>
-
-          <button onclick="handleLogout()">
-            Đăng xuất ↗
-          </button>
-        </div>
-      </header>
-
-      <section class="student-welcome">
-        <div class="student-eyebrow">
-          WELCOME TO YOUR LEARNING SPACE
-        </div>
-
-        <h1>
-          Xin chào, ${escapeHTML(profile.full_name || "Học sinh")} ✨
-        </h1>
-
-        <p>
-          Chào mừng bạn đến với không gian học tập tiếng Trung
-          của QUYNH HANZII WORLD.
-          Dưới đây là các lớp học và lịch học của bạn.
-        </p>
-      </section>
-
-      <section class="student-summary">
-
-        <div class="student-stat">
-          <span>Lớp học của tôi</span>
-          <strong id="studentClassCount">...</strong>
-        </div>
-
-        <div class="student-stat">
-          <span>Khóa học</span>
-          <strong id="studentCourseCount">...</strong>
-        </div>
-
-        <div class="student-stat">
-          <span>Buổi học đã lên lịch</span>
-          <strong id="studentScheduleCount">...</strong>
-        </div>
-
-      </section>
-
-      <section class="student-section">
-        <h2>📚 Khóa học và lớp học của tôi</h2>
-
-        <p class="student-muted">
-          Bạn chỉ nhìn thấy những lớp mà giáo viên đã thêm
-          tài khoản của bạn vào.
-        </p>
-
-        <div id="studentDashboardContent"></div>
-      </section>
-
-    </div>
-  `;
-
-  // Tải dữ liệu học sinh
-  await loadStudentDashboard(profile);
 }
 
 
 /* =========================================================
-   16. DASHBOARD STYLES
+   10. HIDE PUBLIC PAGE / RESTORE PUBLIC PAGE
+========================================================= */
+
+function hidePublicPage() {
+  ["header", "main", "footer", "pageGlow"].forEach(id => {
+    const element = $(id);
+    if (element) element.style.display = "none";
+  });
+
+  const modal = $("authModal");
+  if (modal) modal.style.display = "none";
+}
+
+function restorePublicPage() {
+  ["header", "main", "footer", "pageGlow"].forEach(id => {
+    const element = $(id);
+    if (element) element.style.display = "";
+  });
+
+  document.querySelectorAll(".app-dashboard").forEach(element => {
+    element.remove();
+  });
+}
+
+
+/* =========================================================
+   11. DASHBOARD STYLES
 ========================================================= */
 
 function addDashboardStyles() {
-  if (document.getElementById("adminDashboardStyles")) return;
+  if ($("dashboardStyles")) return;
 
   const style = document.createElement("style");
-
-  style.id = "adminDashboardStyles";
+  style.id = "dashboardStyles";
 
   style.textContent = `
-    #adminDashboard {
+    .app-dashboard {
       position:fixed;
       inset:0;
-      z-index:99999;
+      z-index:10000;
       display:flex;
       background:#100b25;
-      color:#f7f2ff;
-      font-family:'DM Sans','Noto Sans SC',sans-serif;
+      color:#fff;
+      font-family:Arial,sans-serif;
       overflow:hidden;
     }
 
-    #adminDashboard * {
-      box-sizing:border-box;
-    }
-
-    .admin-sidebar {
-      width:260px;
-      min-width:260px;
-      height:100%;
+    .app-sidebar {
+      width:250px;
+      min-width:250px;
+      background:#191331;
       padding:24px 16px;
-      background:linear-gradient(180deg,#1d1239,#110d27);
-      border-right:1px solid rgba(255,255,255,.1);
-      display:flex;
-      flex-direction:column;
       overflow-y:auto;
+      border-right:1px solid #ffffff18;
     }
 
-    .admin-brand {
-      display:flex;
-      align-items:center;
-      gap:12px;
-      padding:4px 8px 28px;
-      border-bottom:1px solid rgba(255,255,255,.1);
+    .app-logo {
+      color:#d2b5ff;
+      font-size:20px;
+      font-weight:bold;
+      margin-bottom:30px;
     }
 
-    .admin-brand-symbol {
-      width:44px;
-      height:44px;
-      border-radius:14px;
-      display:grid;
-      place-items:center;
-      color:#211331;
-      font-size:25px;
-      font-weight:800;
-      background:linear-gradient(135deg,#ffe5a4,#dca9ff);
-    }
-
-    .admin-brand strong {
-      display:block;
-      font-size:13px;
-      letter-spacing:1px;
-    }
-
-    .admin-brand small {
-      display:block;
-      color:#a99abf;
-      font-size:9px;
-      margin-top:4px;
-    }
-
-    .admin-menu-label {
-      color:#9385ac;
-      font-size:10px;
-      letter-spacing:2px;
-      padding:25px 12px 12px;
-    }
-
-    .admin-nav {
-      display:flex;
-      flex-direction:column;
-      gap:7px;
-    }
-
-    .admin-nav button {
+    .app-menu button {
       width:100%;
-      display:flex;
-      align-items:center;
-      gap:12px;
+      display:block;
       text-align:left;
-      padding:13px 14px;
-      border:1px solid transparent;
-      border-radius:12px;
-      color:#c9bedb;
+      padding:13px 15px;
+      margin:5px 0;
+      border:0;
+      border-radius:10px;
+      color:#e7dcff;
       background:transparent;
-      font-size:13px;
       cursor:pointer;
-      transition:.2s;
+      font-size:14px;
     }
 
-    .admin-nav button:hover,
-    .admin-nav button.active {
-      color:#fff;
-      background:linear-gradient(100deg,rgba(160,103,229,.28),rgba(76,192,211,.1));
-      border-color:rgba(196,153,255,.25);
-      box-shadow:0 4px 20px rgba(126,72,190,.12);
+    .app-menu button:hover,
+    .app-menu button.active {
+      background:#7049b9;
+      color:white;
     }
 
-    .admin-nav .nav-icon {
-      width:22px;
-      font-size:17px;
-      text-align:center;
-    }
-
-    .admin-sidebar-bottom {
-      margin-top:auto;
-      padding-top:20px;
-    }
-
-    .admin-profile {
-      display:flex;
-      align-items:center;
-      gap:10px;
-      padding:13px 8px;
-      border-top:1px solid rgba(255,255,255,.1);
-    }
-
-    .admin-avatar {
-      width:38px;
-      height:38px;
-      border-radius:50%;
-      background:linear-gradient(135deg,#b87aff,#55cbd2);
-      display:grid;
-      place-items:center;
-      color:#180d2c;
-      font-weight:800;
-    }
-
-    .admin-profile strong {
-      display:block;
-      font-size:12px;
-    }
-
-    .admin-profile small {
-      display:block;
-      color:#9c8db1;
-      font-size:10px;
-      margin-top:3px;
-    }
-
-    .admin-main {
+    .app-main {
       flex:1;
       min-width:0;
-      height:100%;
-      display:flex;
-      flex-direction:column;
-      overflow:hidden;
-    }
-
-    .admin-topbar {
-      min-height:76px;
-      padding:15px 30px;
-      display:flex;
-      align-items:center;
-      justify-content:space-between;
-      gap:15px;
-      border-bottom:1px solid rgba(255,255,255,.09);
-      background:rgba(22,15,43,.88);
-    }
-
-    .admin-topbar h2 {
-      margin:0;
-      font-size:19px;
-    }
-
-    .admin-topbar p {
-      margin:5px 0 0;
-      color:#a99bbd;
-      font-size:11px;
-    }
-
-    .admin-top-actions {
-      display:flex;
-      align-items:center;
-      gap:10px;
-    }
-
-    .admin-top-actions button {
-      padding:10px 15px;
-      border-radius:10px;
-      border:1px solid rgba(255,255,255,.15);
-      color:#eee4ff;
-      background:#281a43;
-      cursor:pointer;
-    }
-
-    .admin-content {
-      flex:1;
       overflow-y:auto;
       padding:30px;
     }
 
-    .admin-welcome {
-      margin-bottom:25px;
-    }
-
-    .admin-welcome .eyebrow {
-      color:#d8adff;
-      font-size:10px;
-      letter-spacing:2px;
-    }
-
-    .admin-welcome h1 {
-      font-size:27px;
-      margin:10px 0;
-    }
-
-    .admin-welcome p {
-      color:#b7a9c9;
-      font-size:13px;
-    }
-
-    .admin-stats {
-      display:grid;
-      grid-template-columns:repeat(4,minmax(0,1fr));
-      gap:16px;
-      margin-bottom:25px;
-    }
-
-    .admin-stat-card {
-      padding:22px;
-      border-radius:17px;
-      border:1px solid rgba(255,255,255,.1);
-      background:linear-gradient(140deg,#25183f,#17132e);
-    }
-
-    .admin-stat-card span {
-      display:block;
-      color:#b6a7c9;
-      font-size:12px;
-    }
-
-    .admin-stat-card strong {
-      display:block;
-      margin-top:12px;
-      font-size:29px;
-      color:#f4d69b;
-    }
-
-    .admin-panel {
-      border:1px solid rgba(255,255,255,.1);
-      border-radius:17px;
-      padding:22px;
-      background:rgba(34,24,57,.75);
-      margin-bottom:20px;
-    }
-
-    .admin-panel h3 {
-      margin:0 0 8px;
-      font-size:16px;
-    }
-
-    .admin-muted {
-      color:#ac9dbc;
-      font-size:12px;
-    }
-
-    .admin-toolbar {
+    .app-topbar {
       display:flex;
       align-items:center;
       justify-content:space-between;
-      gap:12px;
+      gap:15px;
+      margin-bottom:28px;
       flex-wrap:wrap;
-      margin:18px 0;
     }
 
-    .admin-search {
-      min-width:220px;
-      max-width:380px;
-      width:100%;
-      padding:12px 15px;
-      color:white;
-      background:#17112c;
-      border:1px solid #4b3b67;
-      border-radius:10px;
-      outline:none;
+    .app-panel {
+      background:#211a3b;
+      border:1px solid #ffffff16;
+      border-radius:16px;
+      padding:22px;
+      margin-bottom:20px;
     }
 
-    .admin-search:focus {
-      border-color:#bb8cff;
+    .app-grid {
+      display:grid;
+      grid-template-columns:repeat(auto-fit,minmax(180px,1fr));
+      gap:16px;
+      margin-bottom:24px;
     }
 
-    .admin-tabs {
-      display:flex;
-      flex-wrap:wrap;
-      gap:8px;
+    .app-stat {
+      background:#211a3b;
+      padding:22px;
+      border-radius:15px;
+      border:1px solid #ffffff18;
     }
 
-    .admin-tabs button {
-      padding:10px 15px;
+    .app-stat strong {
+      display:block;
+      font-size:28px;
+      color:#d2b5ff;
+      margin-top:10px;
+    }
+
+    .app-btn {
+      border:0;
       border-radius:9px;
-      border:1px solid #4b3b67;
-      background:#211638;
-      color:#d8cce9;
+      padding:10px 16px;
       cursor:pointer;
-      font-size:12px;
-    }
-
-    .admin-tabs button.active {
-      background:#7546a8;
+      background:#8e65d9;
       color:white;
-      border-color:#b98be9;
+      margin:3px;
     }
 
-    .admin-table-wrap {
+    .app-btn:hover {
+      filter:brightness(1.15);
+    }
+
+    .app-btn.danger {
+      background:#b94360;
+    }
+
+    .app-btn.success {
+      background:#268b6b;
+    }
+
+    .app-input,
+    .app-select,
+    .app-textarea {
+      width:100%;
+      box-sizing:border-box;
+      padding:12px;
+      margin:7px 0 15px;
+      border-radius:8px;
+      border:1px solid #594b79;
+      background:#151027;
+      color:white;
+    }
+
+    .app-table-wrap {
       width:100%;
       overflow-x:auto;
     }
 
-    .admin-table {
+    .app-table {
       width:100%;
       border-collapse:collapse;
-      min-width:650px;
-      font-size:12px;
+      min-width:600px;
     }
 
-    .admin-table th {
-      color:#bba9d2;
-      text-align:left;
-      font-weight:600;
-      padding:13px 10px;
-      border-bottom:1px solid rgba(255,255,255,.12);
-    }
-
-    .admin-table td {
-      padding:14px 10px;
-      border-bottom:1px solid rgba(255,255,255,.07);
-      color:#eee7f6;
-    }
-
-    .admin-status {
-      display:inline-block;
-      padding:5px 9px;
-      border-radius:20px;
-      font-size:10px;
-      background:#44345e;
-    }
-
-    .admin-status.pending {
-      color:#ffdb8d;
-      background:#574324;
-    }
-
-    .admin-status.approved {
-      color:#8ce6bd;
-      background:#194a3c;
-    }
-
-    .admin-status.rejected {
-      color:#ff9eae;
-      background:#562b3b;
-    }
-
-    .admin-action {
-      border:0;
-      padding:7px 10px;
-      margin:2px;
-      border-radius:7px;
-      color:white;
-      font-size:11px;
-      cursor:pointer;
-    }
-
-    .admin-action.approve {
-      background:#16835d;
-    }
-
-    .admin-action.reject {
-      background:#a5415c;
-    }
-
-    .admin-action.restore {
-      background:#67499b;
-    }
-
-    .admin-empty {
-      text-align:center;
-      color:#a99bbd;
-      padding:35px 12px;
-      font-size:13px;
-    }
-
-    .admin-notice {
-      padding:13px 16px;
-      margin-bottom:18px;
-      border-radius:10px;
-      color:#d8c7f4;
-      background:rgba(143,99,198,.13);
-      border:1px solid rgba(180,135,228,.2);
-      font-size:12px;
-    }
-
-    .admin-form-grid {
-      display:grid;
-      grid-template-columns:repeat(2,minmax(0,1fr));
-      gap:14px;
-      margin-top:16px;
-    }
-
-    .admin-field {
-      display:flex;
-      flex-direction:column;
-      gap:7px;
-      min-width:0;
-    }
-
-    .admin-field.full {
-      grid-column:1/-1;
-    }
-
-    .admin-field label {
-      font-size:12px;
-      color:#d9cce9;
-    }
-
-    .admin-input,
-    .admin-select,
-    .admin-textarea {
-      width:100%;
-      padding:12px 13px;
-      border-radius:10px;
-      border:1px solid #51406c;
-      background:#17112c;
-      color:#fff;
-      font:inherit;
-      font-size:13px;
-      outline:none;
-    }
-
-    .admin-input:focus,
-    .admin-select:focus,
-    .admin-textarea:focus {
-      border-color:#bd91f0;
-    }
-
-    .admin-select option {
-      background:#211638;
-      color:white;
-    }
-
-    .admin-textarea {
-      min-height:85px;
-      resize:vertical;
-    }
-
-    .admin-primary,
-    .admin-secondary,
-    .admin-danger {
-      border:0;
-      border-radius:10px;
-      padding:11px 16px;
-      color:white;
-      cursor:pointer;
-      font-size:12px;
-      font-weight:600;
-      margin:4px 4px 4px 0;
-    }
-
-    .admin-primary {
-      background:linear-gradient(100deg,#8753c1,#477eaf);
-    }
-
-    .admin-secondary {
-      background:#493365;
-      border:1px solid #76589b;
-    }
-
-    .admin-danger {
-      background:#963d59;
-    }
-
-    .admin-card-grid {
-      display:grid;
-      grid-template-columns:repeat(2,minmax(0,1fr));
-      gap:15px;
-    }
-
-    .admin-data-card {
-      padding:18px;
-      border:1px solid rgba(255,255,255,.12);
-      border-radius:14px;
-      background:linear-gradient(140deg,#25183f,#19132e);
-      min-width:0;
-    }
-
-    .admin-data-card h4 {
-      margin:0 0 8px;
-      color:#f4d69b;
-      font-size:15px;
-    }
-
-    .admin-data-card p {
-      font-size:12px;
-      color:#b9accb;
-      line-height:1.6;
-      overflow-wrap:anywhere;
-    }
-
-    .admin-schedule-item {
+    .app-table th,
+    .app-table td {
       padding:13px;
-      margin-top:9px;
-      border-radius:10px;
-      background:#17112c;
-      border:1px solid #45345f;
-      font-size:12px;
-      overflow-wrap:anywhere;
+      text-align:left;
+      border-bottom:1px solid #ffffff18;
     }
 
-    .admin-section-title {
+    .app-table th {
+      color:#d2b5ff;
+    }
+
+    .app-empty {
+      padding:25px;
+      text-align:center;
+      color:#b9aecf;
+    }
+
+    .app-modal {
+      position:fixed;
+      inset:0;
+      z-index:10001;
+      background:#0009;
       display:flex;
       align-items:center;
-      justify-content:space-between;
-      gap:12px;
-      flex-wrap:wrap;
+      justify-content:center;
+      padding:15px;
     }
 
-    .admin-help {
-      color:#a99bbd;
-      font-size:11px;
-      line-height:1.6;
+    .app-modal-content {
+      width:100%;
+      max-width:520px;
+      max-height:90vh;
+      overflow-y:auto;
+      background:#211a3b;
+      border:1px solid #ffffff22;
+      border-radius:18px;
+      padding:25px;
     }
 
-    @media(max-width:1000px) {
-      .admin-sidebar {
-        width:220px;
-        min-width:220px;
+    @media(max-width:800px) {
+      .app-sidebar {
+        width:190px;
+        min-width:190px;
+        padding:15px 9px;
       }
 
-      .admin-stats {
-        grid-template-columns:repeat(2,minmax(0,1fr));
-      }
-
-      .admin-content {
-        padding:22px;
+      .app-main {
+        padding:18px;
       }
     }
 
-    @media(max-width:700px) {
-      #adminDashboard {
-        display:block;
-        overflow:auto;
+    @media(max-width:560px) {
+      .app-dashboard {
+        flex-direction:column;
       }
 
-      .admin-sidebar {
-        width:100%;
+      .app-sidebar {
+        width:auto;
         min-width:0;
-        height:auto;
+        max-height:190px;
         padding:12px;
-        border-right:0;
-        border-bottom:1px solid rgba(255,255,255,.1);
       }
 
-      .admin-brand {
-        padding:4px 5px 12px;
+      .app-logo {
+        margin-bottom:10px;
       }
 
-      .admin-menu-label {
-        padding:12px 5px 8px;
+      .app-menu {
+        display:grid;
+        grid-template-columns:repeat(2,minmax(0,1fr));
+        gap:3px;
       }
 
-      .admin-nav {
-        flex-direction:row;
-        overflow-x:auto;
-        padding-bottom:5px;
+      .app-menu button {
+        padding:9px;
+        font-size:12px;
       }
 
-      .admin-nav button {
-        width:auto;
-        min-width:max-content;
-        padding:10px 12px;
-      }
-
-      .admin-nav .nav-icon {
-        width:auto;
-      }
-
-      .admin-sidebar-bottom {
-        display:none;
-      }
-
-      .admin-main {
-        height:auto;
-        min-height:65vh;
-      }
-
-      .admin-topbar {
-        padding:14px 16px;
-      }
-
-      .admin-content {
-        padding:16px;
-      }
-
-      .admin-stats {
-        gap:9px;
-      }
-
-      .admin-stat-card {
-        padding:15px;
-      }
-
-      .admin-stat-card strong {
-        font-size:23px;
-      }
-
-      .admin-welcome h1 {
-        font-size:22px;
-      }
-
-      .admin-search {
-        max-width:none;
-      }
-
-      .admin-form-grid,
-      .admin-card-grid {
-        grid-template-columns:1fr;
-      }
-
-      .admin-field.full {
-        grid-column:auto;
+      .app-main {
+        padding:14px;
       }
     }
   `;
@@ -1421,2206 +688,1348 @@ function addDashboardStyles() {
 
 
 /* =========================================================
-   17. TEACHER DASHBOARD
+   12. CREATE DASHBOARD LAYOUT
+========================================================= */
+
+function createDashboard(profile, isTeacher) {
+  document.querySelectorAll(".app-dashboard").forEach(el => el.remove());
+
+  addDashboardStyles();
+  hidePublicPage();
+
+  const dashboard = document.createElement("div");
+  dashboard.className = "app-dashboard";
+  dashboard.id = "appDashboard";
+
+  const menuItems = isTeacher
+    ? [
+        ["overview", "🏠 Tổng quan"],
+        ["students", "👩‍🎓 Quản lý học sinh"],
+        ["courses", "📚 Khóa học"],
+        ["classes", "🏫 Lớp học"],
+        ["schedules", "📅 Lịch học"],
+        ["assignments", "📝 Bài tập"],
+        ["tests", "📋 Bài kiểm tra"],
+        ["materials", "📂 Tài liệu"],
+        ["submissions", "📥 Bài nộp"],
+        ["settings", "⚙️ Cài đặt"]
+      ]
+    : [
+        ["overview", "🏠 Trang chủ"],
+        ["courses", "📚 Khóa học"],
+        ["classes", "🏫 Lớp học"],
+        ["schedules", "📅 Lịch học"],
+        ["assignments", "📝 Bài tập"],
+        ["tests", "📋 Bài kiểm tra"],
+        ["materials", "📂 Tài liệu"],
+        ["settings", "⚙️ Tài khoản"]
+      ];
+
+  dashboard.innerHTML = `
+    <aside class="app-sidebar">
+      <div class="app-logo">QUYNH HANZII WORLD</div>
+
+      <div class="app-menu">
+        ${menuItems.map(([key, label]) => `
+          <button
+            type="button"
+            data-page="${key}"
+            onclick="navigateDashboard('${key}')">
+            ${label}
+          </button>
+        `).join("")}
+
+        <button type="button" onclick="handleLogout()">
+          🚪 Đăng xuất
+        </button>
+      </div>
+    </aside>
+
+    <main class="app-main">
+      <div class="app-topbar">
+        <div>
+          <h2 id="dashboardTitle">Tổng quan</h2>
+          <div style="color:#b9aecf">
+            Xin chào, ${escapeHTML(profile.full_name || "Bạn")}!
+          </div>
+        </div>
+
+        <div>
+          ${isTeacher ? "👩‍🏫 Giáo viên" : "🎓 Học sinh"}
+        </div>
+      </div>
+
+      <div id="dashboardContent"></div>
+    </main>
+  `;
+
+  document.body.appendChild(dashboard);
+}
+
+
+/* =========================================================
+   13. OPEN TEACHER DASHBOARD
 ========================================================= */
 
 async function openTeacherDashboard(profile) {
   currentProfile = profile;
 
-  closeModal();
-  addDashboardStyles();
+  createDashboard(profile, true);
 
-  document.querySelector(".site-header")
-    ?.style.setProperty("display", "none");
+  await Promise.all([
+    loadStudents(),
+    loadCourses(),
+    loadClasses(),
+    loadSchedules()
+  ]);
 
-  document.querySelector("body > main")
-    ?.style.setProperty("display", "none");
-
-  document.querySelector(".site-footer")
-    ?.style.setProperty("display", "none");
-
-  document.querySelectorAll(".page-glow").forEach(element => {
-    element.style.display = "none";
-  });
-
-  let dashboard = document.getElementById("adminDashboard");
-
-  if (!dashboard) {
-    dashboard = document.createElement("div");
-    dashboard.id = "adminDashboard";
-    document.body.appendChild(dashboard);
-  }
-
-  document.body.style.overflow = "hidden";
-
-  dashboard.innerHTML = `
-    <aside class="admin-sidebar">
-
-      <div class="admin-brand">
-        <div class="admin-brand-symbol">琼</div>
-        <div>
-          <strong>QUYNH HANZII</strong>
-          <small>TEACHER MANAGEMENT</small>
-        </div>
-      </div>
-
-      <div class="admin-menu-label">MENU QUẢN TRỊ</div>
-
-      <nav class="admin-nav">
-
-        <button data-page="overview"
-          onclick="navigateDashboard('overview')">
-          <span class="nav-icon">⌂</span>
-          Tổng quan
-        </button>
-
-        <button data-page="students"
-          onclick="navigateDashboard('students')">
-          <span class="nav-icon">♙</span>
-          Quản lý học sinh
-        </button>
-
-        <button data-page="classes"
-          onclick="navigateDashboard('classes')">
-          <span class="nav-icon">▤</span>
-          Quản lý lớp học
-        </button>
-
-        <button data-page="assignments"
-          onclick="navigateDashboard('assignments')">
-          <span class="nav-icon">✎</span>
-          Bài tập
-        </button>
-
-        <button data-page="tests"
-          onclick="navigateDashboard('tests')">
-          <span class="nav-icon">▣</span>
-          Bài kiểm tra
-        </button>
-
-        <button data-page="materials"
-          onclick="navigateDashboard('materials')">
-          <span class="nav-icon">▧</span>
-          Tài liệu
-        </button>
-
-        <button data-page="submissions"
-          onclick="navigateDashboard('submissions')">
-          <span class="nav-icon">✉</span>
-          Bài nộp
-        </button>
-
-        <button data-page="settings"
-          onclick="navigateDashboard('settings')">
-          <span class="nav-icon">⚙</span>
-          Cài đặt
-        </button>
-
-      </nav>
-
-      <div class="admin-sidebar-bottom">
-        <div class="admin-profile">
-
-          <div class="admin-avatar">
-            ${escapeHTML(
-              (profile.full_name || "G").charAt(0).toUpperCase()
-            )}
-          </div>
-
-          <div>
-            <strong>${escapeHTML(profile.full_name || "Giáo viên")}</strong>
-            <small>
-              ${profile.role === "admin"
-                ? "Quản trị viên"
-                : "Giáo viên"}
-            </small>
-          </div>
-
-        </div>
-      </div>
-
-    </aside>
-
-    <section class="admin-main">
-
-      <header class="admin-topbar">
-
-        <div>
-          <h2 id="adminPageTitle">Tổng quan</h2>
-          <p>QUYNH HANZII WORLD · Không gian quản trị</p>
-        </div>
-
-        <div class="admin-top-actions">
-          <button onclick="loadDashboardPage()">
-            ↻ Làm mới
-          </button>
-
-          <button onclick="handleLogout()">
-            Đăng xuất ↗
-          </button>
-        </div>
-
-      </header>
-
-      <div class="admin-content" id="adminContent">
-        <div class="admin-empty">
-          Đang tải bảng điều khiển...
-        </div>
-      </div>
-
-    </section>
-  `;
-
-  await navigateDashboard("overview");
+  navigateDashboard("overview");
 }
 
 
 /* =========================================================
-   18. DASHBOARD NAVIGATION
+   14. OPEN STUDENT DASHBOARD
 ========================================================= */
 
-async function navigateDashboard(page) {
+async function openStudentDashboard(profile) {
+  currentProfile = profile;
+
+  createDashboard(profile, false);
+
+  await loadStudentDashboard(profile);
+
+  navigateDashboard("overview");
+}
+
+async function loadStudentDashboard(profile) {
+  // Dữ liệu học sinh được tải theo từng mục khi mở trang.
+  return true;
+}
+
+
+/* =========================================================
+   15. NAVIGATION
+========================================================= */
+
+function navigateDashboard(page) {
   activeDashboardPage = page;
 
-  document.querySelectorAll(".admin-nav button")
-    .forEach(button => {
-      button.classList.toggle(
-        "active",
-        button.dataset.page === page
-      );
-    });
+  document.querySelectorAll(".app-menu button[data-page]").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.page === page);
+  });
 
   const titles = {
     overview: "Tổng quan",
     students: "Quản lý học sinh",
+    courses: "Quản lý khóa học",
     classes: "Quản lý lớp học",
-    assignments: "Quản lý bài tập",
-    tests: "Quản lý bài kiểm tra",
-    materials: "Kho tài liệu",
-    submissions: "Quản lý bài nộp",
-    settings: "Cài đặt hệ thống"
+    schedules: "Lịch học",
+    assignments: "Bài tập",
+    tests: "Bài kiểm tra",
+    materials: "Tài liệu học tập",
+    submissions: "Bài học sinh đã nộp",
+    settings: "Cài đặt tài khoản"
   };
 
-  setText("adminPageTitle", titles[page] || "Quản trị");
+  setText("dashboardTitle", titles[page] || "QUYNH HANZII WORLD");
 
-  await loadDashboardPage();
-}
-
-
-/* =========================================================
-   19. LOAD DASHBOARD PAGE
-========================================================= */
-
-async function loadDashboardPage() {
-  const content = document.getElementById("adminContent");
-
+  const content = $("dashboardContent");
   if (!content) return;
 
-  if (activeDashboardPage === "overview") {
-    await renderOverview();
-    return;
-  }
+  switch (page) {
+    case "overview":
+      renderOverview();
+      break;
 
-  if (activeDashboardPage === "students") {
-    await renderStudentManagement();
-    return;
-  }
+    case "students":
+      renderStudents();
+      break;
 
-  if (activeDashboardPage === "classes") {
-    await renderClassManagement();
-    return;
-  }
+    case "courses":
+      renderCourses();
+      break;
 
-  const descriptions = {
-    assignments: "Khu vực quản lý bài tập.",
-    tests: "Khu vực quản lý bài kiểm tra.",
-    materials: "Khu vực quản lý tài liệu học tập.",
-    submissions: "Khu vực theo dõi bài nộp của học sinh.",
-    settings: "Quản lý thông tin và thiết lập hệ thống."
-  };
+    case "classes":
+      renderClasses();
+      break;
 
-  content.innerHTML = `
-    <div class="admin-welcome">
-      <div class="eyebrow">QUYNH HANZII WORLD</div>
-      <h1>${escapeHTML(titlesForPage(activeDashboardPage))}</h1>
-      <p>${escapeHTML(descriptions[activeDashboardPage] || "")}</p>
-    </div>
+    case "schedules":
+      renderSchedules();
+      break;
 
-    <div class="admin-panel">
-      <h3>Chức năng chưa được kết nối</h3>
-      <p class="admin-muted">
-        Khu vực này chưa được triển khai đầy đủ.
-        Cần xác nhận cấu trúc bảng dữ liệu trước khi kết nối.
-      </p>
-    </div>
-  `;
-}
+    case "assignments":
+      renderPlaceholder("Bài tập");
+      break;
 
-function titlesForPage(page) {
-  const titles = {
-    classes: "Quản lý lớp học",
-    assignments: "Quản lý bài tập",
-    tests: "Quản lý bài kiểm tra",
-    materials: "Kho tài liệu",
-    submissions: "Quản lý bài nộp",
-    settings: "Cài đặt hệ thống"
-  };
+    case "tests":
+      renderPlaceholder("Bài kiểm tra");
+      break;
 
-  return titles[page] || "Quản trị";
-}
+    case "materials":
+      renderPlaceholder("Tài liệu học tập");
+      break;
 
+    case "submissions":
+      renderPlaceholder("Bài học sinh đã nộp");
+      break;
 
-/* =========================================================
-   20. OVERVIEW
-========================================================= */
+    case "settings":
+      renderSettings();
+      break;
 
-async function renderOverview() {
-  const content = document.getElementById("adminContent");
-
-  if (!content) return;
-
-  content.innerHTML = `
-    <div class="admin-welcome">
-      <div class="eyebrow">WELCOME BACK</div>
-
-      <h1>
-        Xin chào,
-        ${escapeHTML(currentProfile?.full_name || "Giáo viên")} ✨
-      </h1>
-
-      <p>
-        Chào mừng bạn đến với trung tâm quản trị
-        QUYNH HANZII WORLD.
-      </p>
-    </div>
-
-    <div class="admin-stats">
-
-      <div class="admin-stat-card">
-        <span>Tổng học sinh</span>
-        <strong id="overviewTotal">...</strong>
-      </div>
-
-      <div class="admin-stat-card">
-        <span>Chờ duyệt</span>
-        <strong id="overviewPending">...</strong>
-      </div>
-
-      <div class="admin-stat-card">
-        <span>Đã duyệt</span>
-        <strong id="overviewApproved">...</strong>
-      </div>
-
-      <div class="admin-stat-card">
-        <span>Đã từ chối</span>
-        <strong id="overviewRejected">...</strong>
-      </div>
-
-    </div>
-
-    <div class="admin-panel">
-      <h3>Quản lý học sinh</h3>
-
-      <p class="admin-muted">
-        Theo dõi tài khoản mới đăng ký và phê duyệt quyền truy cập.
-      </p>
-
-      <button class="admin-primary"
-        onclick="navigateDashboard('students')">
-        Mở quản lý học sinh →
-      </button>
-    </div>
-
-    <div class="admin-panel">
-      <h3>Thông tin hệ thống</h3>
-
-      <p class="admin-muted">
-        Tài khoản: ${escapeHTML(currentProfile?.email || "")}
-      </p>
-
-      <p class="admin-muted">
-        Quyền truy cập:
-        ${currentProfile?.role === "admin"
-          ? "Quản trị viên"
-          : "Giáo viên"}
-      </p>
-    </div>
-  `;
-
-  try {
-    const { data, error } = await supabaseClient
-      .from("profiles")
-      .select("id, approval_status")
-      .eq("role", "student");
-
-    if (error) throw error;
-
-    const students = data || [];
-
-    setText("overviewTotal", students.length);
-
-    setText(
-      "overviewPending",
-      students.filter(s => s.approval_status === "pending").length
-    );
-
-    setText(
-      "overviewApproved",
-      students.filter(s => s.approval_status === "approved").length
-    );
-
-    setText(
-      "overviewRejected",
-      students.filter(s => s.approval_status === "rejected").length
-    );
-
-  } catch (error) {
-    console.error("Overview:", error);
-
-    [
-      "overviewTotal",
-      "overviewPending",
-      "overviewApproved",
-      "overviewRejected"
-    ].forEach(id => setText(id, "!"));
+    default:
+      renderOverview();
   }
 }
 
 
 /* =========================================================
-   21. STUDENT MANAGEMENT
+   16. OVERVIEW
 ========================================================= */
 
-async function renderStudentManagement() {
-  const content = document.getElementById("adminContent");
-
+function renderOverview() {
+  const content = $("dashboardContent");
   if (!content) return;
 
-  content.innerHTML = `
-    <div class="admin-welcome">
-      <div class="eyebrow">STUDENT MANAGEMENT</div>
-      <h1>Quản lý học sinh</h1>
-      <p>Duyệt tài khoản và quản lý danh sách học sinh.</p>
-    </div>
+  const isTeacher = ["teacher", "admin"].includes(currentProfile?.role);
 
-    <div class="admin-notice">
-      ✦ Học sinh đăng ký mới sẽ ở trạng thái chờ duyệt.
-    </div>
-
-    <div class="admin-stats">
-
-      <div class="admin-stat-card">
-        <span>Tổng học sinh</span>
-        <strong id="studentTotal">...</strong>
+  if (!isTeacher) {
+    content.innerHTML = `
+      <div class="app-panel">
+        <h3>🌸 Chào mừng đến với QUYNH HANZII WORLD!</h3>
+        <p>Chúc bạn có những giờ học tiếng Trung thật hiệu quả.</p>
       </div>
 
-      <div class="admin-stat-card">
-        <span>Chờ duyệt</span>
-        <strong id="studentPending">...</strong>
-      </div>
-
-      <div class="admin-stat-card">
-        <span>Đã duyệt</span>
-        <strong id="studentApproved">...</strong>
-      </div>
-
-      <div class="admin-stat-card">
-        <span>Đã từ chối</span>
-        <strong id="studentRejected">...</strong>
-      </div>
-
-    </div>
-
-    <div class="admin-panel">
-
-      <h3>Danh sách tài khoản</h3>
-
-      <p class="admin-muted">
-        Tìm kiếm và quản lý trạng thái học sinh.
-      </p>
-
-      <div class="admin-toolbar">
-
-        <input class="admin-search"
-          id="studentSearch"
-          type="search"
-          placeholder="Tìm theo tên hoặc email...">
-
-        <div class="admin-tabs">
-
-          <button data-filter="pending"
-            onclick="filterStudents('pending')">
-            Chờ duyệt
-          </button>
-
-          <button data-filter="approved"
-            onclick="filterStudents('approved')">
-            Đã duyệt
-          </button>
-
-          <button data-filter="rejected"
-            onclick="filterStudents('rejected')">
-            Đã từ chối
-          </button>
-
-          <button data-filter="all"
-            onclick="filterStudents('all')">
-            Tất cả
-          </button>
-
-        </div>
-
-      </div>
-
-      <div class="admin-table-wrap" id="studentTable">
-        <div class="admin-empty">
-          Đang tải danh sách học sinh...
+      <div class="app-panel">
+        <h3>📚 Khóa học của tôi</h3>
+        <div id="studentCourseList" class="app-empty">
+          Chưa có thông tin khóa học.
         </div>
       </div>
 
-    </div>
-  `;
-
-  document.getElementById("studentSearch")
-    .addEventListener("input", renderStudentTable);
-
-  currentStudentFilter = "pending";
-
-  await loadStudents();
-
-  filterStudents("pending");
-}
-
-
-/* =========================================================
-   22. LOAD STUDENTS
-========================================================= */
-
-async function loadStudents() {
-  const table = document.getElementById("studentTable");
-
-  if (!table || !currentProfile) return;
-
-  table.innerHTML = `
-    <div class="admin-empty">Đang tải dữ liệu...</div>
-  `;
-
-  try {
-    const { data, error } = await supabaseClient
-      .from("profiles")
-      .select("id, full_name, email, role, approval_status, created_at")
-      .eq("role", "student")
-      .order("created_at", { ascending: false });
-
-    if (error) throw error;
-
-    allStudents = data || [];
-
-    updateStudentCounts();
-    renderStudentTable();
-
-  } catch (error) {
-    table.innerHTML = `
-      <div class="admin-empty">
-        Không thể tải danh sách học sinh.<br><br>
-        ${escapeHTML(getFriendlyError(error))}
+      <div class="app-panel">
+        <h3>📅 Lịch học sắp tới</h3>
+        <div id="studentScheduleList" class="app-empty">
+          Chưa có lịch học.
+        </div>
       </div>
     `;
+
+    loadStudentCourses();
+    loadStudentSchedules();
+    return;
   }
+
+  content.innerHTML = `
+    <div class="app-grid">
+      <div class="app-stat">
+        Tổng học sinh
+        <strong id="studentTotal">${allStudents.length}</strong>
+      </div>
+
+      <div class="app-stat">
+        Chờ phê duyệt
+        <strong id="studentPending">${allStudents.filter(s => s.approval_status === "pending").length}</strong>
+      </div>
+
+      <div class="app-stat">
+        Khóa học
+        <strong>${allCourses.length}</strong>
+      </div>
+
+      <div class="app-stat">
+        Lớp học
+        <strong>${allClasses.length}</strong>
+      </div>
+    </div>
+
+    <div class="app-panel">
+      <h3>✨ Chào mừng giáo viên!</h3>
+      <p>Quản lý học sinh, khóa học, lớp học và lịch học tại đây.</p>
+    </div>
+
+    <div class="app-panel">
+      <h3>👩‍🎓 Học sinh mới đăng ký</h3>
+      <div id="recentStudents"></div>
+    </div>
+  `;
+
+  renderRecentStudents();
 }
-
-
-/* =========================================================
-   23. STUDENT COUNTS
-========================================================= */
 
 function updateStudentCounts() {
   const count = status =>
-    allStudents.filter(
-      student => student.approval_status === status
-    ).length;
+    allStudents.filter(student => student.approval_status === status).length;
 
   setText("studentTotal", allStudents.length);
   setText("studentPending", count("pending"));
-  setText("studentApproved", count("approved"));
-  setText("studentRejected", count("rejected"));
+}
+
+function renderRecentStudents() {
+  const target = $("recentStudents");
+  if (!target) return;
+
+  const recent = [...allStudents]
+    .sort((a, b) => new Date(b.created_at) - new Date(a.created_at))
+    .slice(0, 5);
+
+  if (!recent.length) {
+    target.innerHTML = `<div class="app-empty">Chưa có học sinh đăng ký.</div>`;
+    return;
+  }
+
+  target.innerHTML = recent.map(student => `
+    <div style="padding:12px 0;border-bottom:1px solid #ffffff18">
+      <strong>${escapeHTML(student.full_name)}</strong>
+      <div style="color:#b9aecf;font-size:13px">
+        ${escapeHTML(student.email)}
+      </div>
+    </div>
+  `).join("");
 }
 
 
 /* =========================================================
-   24. FILTER STUDENTS
+   17. LOAD STUDENTS
 ========================================================= */
+
+async function loadStudents() {
+  if (!["teacher", "admin"].includes(currentProfile?.role)) return;
+
+  const { data, error } = await supabaseClient
+    .from("profiles")
+    .select("*")
+    .eq("role", "student")
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    console.error("Load students:", error);
+    return;
+  }
+
+  allStudents = data || [];
+
+  updateStudentCounts();
+
+  if (activeDashboardPage === "students") renderStudents();
+  if (activeDashboardPage === "overview") renderOverview();
+}
+
+
+/* =========================================================
+   18. STUDENT MANAGEMENT
+========================================================= */
+
+function renderStudents() {
+  const content = $("dashboardContent");
+  if (!content) return;
+
+  const filtered = allStudents.filter(student =>
+    currentStudentFilter === "all"
+      ? true
+      : student.approval_status === currentStudentFilter
+  );
+
+  content.innerHTML = `
+    <div class="app-panel">
+      <h3>👩‍🎓 Danh sách học sinh</h3>
+
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin:15px 0">
+        <button class="app-btn" onclick="filterStudents('pending')">Chờ duyệt</button>
+        <button class="app-btn" onclick="filterStudents('approved')">Đã duyệt</button>
+        <button class="app-btn" onclick="filterStudents('rejected')">Từ chối</button>
+        <button class="app-btn" onclick="filterStudents('all')">Tất cả</button>
+      </div>
+
+      <div class="app-table-wrap">
+        <table class="app-table">
+          <thead>
+            <tr>
+              <th>Họ tên</th>
+              <th>Email</th>
+              <th>Trạng thái</th>
+              <th>Ngày đăng ký</th>
+              <th>Thao tác</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            ${filtered.map(student => `
+              <tr>
+                <td>${escapeHTML(student.full_name)}</td>
+                <td>${escapeHTML(student.email)}</td>
+                <td>${escapeHTML(student.approval_status)}</td>
+                <td>${formatDate(student.created_at)}</td>
+                <td>
+                  ${student.approval_status !== "approved"
+                    ? `<button class="app-btn success" onclick="updateStudentStatus('${student.id}','approved')">Duyệt</button>`
+                    : ""}
+                  ${student.approval_status !== "rejected"
+                    ? `<button class="app-btn danger" onclick="updateStudentStatus('${student.id}','rejected')">Từ chối</button>`
+                    : ""}
+                </td>
+              </tr>
+            `).join("")}
+          </tbody>
+        </table>
+      </div>
+
+      ${filtered.length ? "" : `<div class="app-empty">Không có học sinh trong danh sách này.</div>`}
+    </div>
+  `;
+}
 
 function filterStudents(status) {
   currentStudentFilter = status;
+  renderStudents();
+}
 
-  document.querySelectorAll(".admin-tabs button[data-filter]")
-    .forEach(button => {
-      button.classList.toggle(
-        "active",
-        button.dataset.filter === status
-      );
-    });
+async function updateStudentStatus(studentId, status) {
+  if (!confirm("Bạn có chắc chắn muốn thay đổi trạng thái học sinh?")) {
+    return;
+  }
 
-  renderStudentTable();
+  const { error } = await supabaseClient
+    .from("profiles")
+    .update({ approval_status: status })
+    .eq("id", studentId);
+
+  if (error) {
+    showMessage(friendlyError(error), "error");
+    return;
+  }
+
+  showMessage("Đã cập nhật trạng thái học sinh.", "success");
+
+  await loadStudents();
 }
 
 
 /* =========================================================
-   25. RENDER STUDENT TABLE
+   19. LOAD COURSES
 ========================================================= */
 
-function renderStudentTable() {
-  const table = document.getElementById("studentTable");
+async function loadCourses() {
+  if (!currentProfile) return;
 
-  if (!table) return;
+  const { data, error } = await supabaseClient
+    .from("courses")
+    .select("*")
+    .order("created_at", { ascending: false });
 
-  const keyword = (
-    document.getElementById("studentSearch")?.value || ""
-  ).trim().toLowerCase();
+  if (error) {
+    console.error("Load courses:", error);
+    return;
+  }
 
-  const students = allStudents.filter(student => {
-    const matchesStatus =
-      currentStudentFilter === "all" ||
-      student.approval_status === currentStudentFilter;
+  allCourses = data || [];
 
-    const matchesSearch =
-      (student.full_name || "").toLowerCase().includes(keyword) ||
-      (student.email || "").toLowerCase().includes(keyword);
+  if (activeDashboardPage === "courses") renderCourses();
+}
 
-    return matchesStatus && matchesSearch;
-  });
+function renderCourses() {
+  const content = $("dashboardContent");
+  if (!content) return;
 
-  if (!students.length) {
-    table.innerHTML = `
-      <div class="admin-empty">
-        Không có học sinh phù hợp trong danh sách này.
+  const isTeacher = ["teacher", "admin"].includes(currentProfile?.role);
+
+  content.innerHTML = `
+    <div class="app-panel">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <h3>📚 Danh sách khóa học</h3>
+
+        ${isTeacher
+          ? `<button class="app-btn" onclick="openCourseForm()">＋ Thêm khóa học</button>`
+          : ""}
       </div>
-    `;
 
-    return;
-  }
+      <div class="app-grid" style="margin-top:20px">
+        ${allCourses.map(course => `
+          <div class="app-panel">
+            <h3>${escapeHTML(course.name)}</h3>
+            <p>${escapeHTML(course.description || "Chưa có mô tả.")}</p>
+            <p>Trình độ: ${escapeHTML(course.level || "Chưa xác định")}</p>
 
-  table.innerHTML = `
-    <table class="admin-table">
-
-      <thead>
-        <tr>
-          <th>Học sinh</th>
-          <th>Email</th>
-          <th>Ngày đăng ký</th>
-          <th>Trạng thái</th>
-          <th>Thao tác</th>
-        </tr>
-      </thead>
-
-      <tbody>
-        ${students.map(student => `
-          <tr>
-
-            <td>
-              ${escapeHTML(student.full_name || "Chưa có tên")}
-            </td>
-
-            <td>
-              ${escapeHTML(student.email || "")}
-            </td>
-
-            <td>
-              ${formatDate(student.created_at)}
-            </td>
-
-            <td>
-              <span class="admin-status ${escapeHTML(student.approval_status)}">
-                ${statusLabel(student.approval_status)}
-              </span>
-            </td>
-
-            <td>
-              ${studentActions(student)}
-            </td>
-
-          </tr>
+            ${isTeacher ? `
+              <button class="app-btn" onclick="openCourseForm('${course.id}')">Sửa</button>
+              <button class="app-btn danger" onclick="deleteCourse('${course.id}')">Xóa</button>
+            ` : ""}
+          </div>
         `).join("")}
-      </tbody>
+      </div>
 
-    </table>
+      ${allCourses.length ? "" : `<div class="app-empty">Chưa có khóa học.</div>`}
+    </div>
   `;
 }
 
 
 /* =========================================================
-   26. STUDENT ACTIONS
+   20. COURSE FORM
 ========================================================= */
 
-function studentActions(student) {
-  if (student.approval_status === "pending") {
-    return `
-      <button class="admin-action approve"
-        onclick="changeStudentStatus('${student.id}','approved')">
-        Duyệt
-      </button>
+function openCourseForm(courseId = null) {
+  const course = allCourses.find(item => item.id === courseId);
 
-      <button class="admin-action reject"
-        onclick="changeStudentStatus('${student.id}','rejected')">
-        Từ chối
-      </button>
-    `;
-  }
+  showAppModal(`
+    <h3>${course ? "Sửa khóa học" : "Thêm khóa học mới"}</h3>
 
-  if (student.approval_status === "rejected") {
-    return `
-      <button class="admin-action restore"
-        onclick="changeStudentStatus('${student.id}','approved')">
-        Khôi phục
-      </button>
-    `;
-  }
+    <form onsubmit="saveCourse(event,'${courseId || ""}')">
+      <label>Tên khóa học</label>
+      <input class="app-input" id="courseName" required
+        value="${escapeHTML(course?.name || "")}">
 
-  return `
-    <button class="admin-action reject"
-      onclick="changeStudentStatus('${student.id}','rejected')">
-      Thu hồi duyệt
-    </button>
-  `;
+      <label>Mô tả</label>
+      <textarea class="app-textarea" id="courseDescription">${escapeHTML(course?.description || "")}</textarea>
+
+      <label>Trình độ</label>
+      <select class="app-select" id="courseLevel">
+        ${["HSK1", "HSK2", "HSK3", "HSK4", "HSK5", "HSK6", "Khác"].map(level => `
+          <option value="${level}" ${course?.level === level ? "selected" : ""}>${level}</option>
+        `).join("")}
+      </select>
+
+      <button class="app-btn" type="submit">Lưu khóa học</button>
+      <button class="app-btn danger" type="button" onclick="closeAppModal()">Hủy</button>
+    </form>
+  `);
 }
 
+async function saveCourse(event, courseId) {
+  event.preventDefault();
 
-/* =========================================================
-   27. CHANGE STUDENT STATUS
-========================================================= */
+  const payload = {
+    name: $("courseName").value.trim(),
+    description: $("courseDescription").value.trim(),
+    level: $("courseLevel").value,
+    teacher_id: currentProfile.id,
+    status: "active",
+    updated_at: new Date().toISOString()
+  };
 
-async function changeStudentStatus(studentId, newStatus) {
-  if (
-    !currentProfile ||
-    !["teacher", "admin"].includes(currentProfile.role)
-  ) {
-    alert("Bạn không có quyền thực hiện thao tác này.");
+  if (!payload.name) {
+    showMessage("Vui lòng nhập tên khóa học.", "warning");
     return;
   }
 
-  const student = allStudents.find(
-    item => item.id === studentId
+  let result;
+
+  if (courseId) {
+    result = await supabaseClient
+      .from("courses")
+      .update(payload)
+      .eq("id", courseId);
+  } else {
+    result = await supabaseClient
+      .from("courses")
+      .insert(payload);
+  }
+
+  if (result.error) {
+    showMessage(friendlyError(result.error), "error");
+    return;
+  }
+
+  closeAppModal();
+  showMessage("Đã lưu khóa học.", "success");
+
+  await loadCourses();
+  renderCourses();
+}
+
+async function deleteCourse(courseId) {
+  if (!confirm("Bạn có chắc chắn muốn xóa khóa học này?")) return;
+
+  const { error } = await supabaseClient
+    .from("courses")
+    .delete()
+    .eq("id", courseId);
+
+  if (error) {
+    showMessage(friendlyError(error), "error");
+    return;
+  }
+
+  showMessage("Đã xóa khóa học.", "success");
+
+  await loadCourses();
+  renderCourses();
+}
+
+
+/* =========================================================
+   21. LOAD CLASSES
+========================================================= */
+
+async function loadClasses() {
+  if (!currentProfile) return;
+
+  const { data, error } = await supabaseClient
+    .from("classes")
+    .select("*")
+    .order("created_at", { ascending: false });
+
+  if (error) {
+    console.error("Load classes:", error);
+    return;
+  }
+
+  allClasses = data || [];
+
+  if (activeDashboardPage === "classes") renderClasses();
+}
+
+
+/* =========================================================
+   22. CLASS MANAGEMENT
+========================================================= */
+
+function renderClasses() {
+  const content = $("dashboardContent");
+  if (!content) return;
+
+  const isTeacher = ["teacher", "admin"].includes(currentProfile?.role);
+
+  content.innerHTML = `
+    <div class="app-panel">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <h3>🏫 Danh sách lớp học</h3>
+
+        ${isTeacher
+          ? `<button class="app-btn" onclick="openClassForm()">＋ Thêm lớp học</button>`
+          : ""}
+      </div>
+
+      ${allClasses.map(cls => {
+        const course = allCourses.find(c => c.id === cls.course_id);
+
+        return `
+          <div class="app-panel">
+            <h3>${escapeHTML(cls.name)}</h3>
+            <p>${escapeHTML(cls.description || "Chưa có mô tả.")}</p>
+            <p>Khóa học: ${escapeHTML(course?.name || "Chưa liên kết")}</p>
+
+            <button class="app-btn" onclick="viewClassStudents('${cls.id}')">
+              👩‍🎓 Học sinh trong lớp
+            </button>
+
+            ${isTeacher ? `
+              <button class="app-btn" onclick="openClassForm('${cls.id}')">Sửa lớp</button>
+              <button class="app-btn danger" onclick="deleteClass('${cls.id}')">Xóa lớp</button>
+            ` : ""}
+          </div>
+        `;
+      }).join("")}
+
+      ${allClasses.length ? "" : `<div class="app-empty">Chưa có lớp học.</div>`}
+    </div>
+  `;
+}
+
+function openClassForm(classId = null) {
+  const cls = allClasses.find(item => item.id === classId);
+
+  showAppModal(`
+    <h3>${cls ? "Sửa lớp học" : "Tạo lớp học mới"}</h3>
+
+    <form onsubmit="saveClass(event,'${classId || ""}')">
+      <label>Tên lớp</label>
+      <input class="app-input" id="className" required
+        value="${escapeHTML(cls?.name || "")}">
+
+      <label>Mô tả</label>
+      <textarea class="app-textarea" id="classDescription">${escapeHTML(cls?.description || "")}</textarea>
+
+      <label>Khóa học</label>
+      <select class="app-select" id="classCourse">
+        <option value="">-- Chọn khóa học --</option>
+        ${allCourses.map(course => `
+          <option value="${course.id}" ${cls?.course_id === course.id ? "selected" : ""}>
+            ${escapeHTML(course.name)}
+          </option>
+        `).join("")}
+      </select>
+
+      <button class="app-btn" type="submit">Lưu lớp học</button>
+      <button class="app-btn danger" type="button" onclick="closeAppModal()">Hủy</button>
+    </form>
+  `);
+}
+
+async function saveClass(event, classId) {
+  event.preventDefault();
+
+  const payload = {
+    name: $("className").value.trim(),
+    description: $("classDescription").value.trim(),
+    course_id: $("classCourse").value || null,
+    teacher_id: currentProfile.id,
+    status: "active"
+  };
+
+  if (!payload.name) {
+    showMessage("Vui lòng nhập tên lớp.", "warning");
+    return;
+  }
+
+  let result;
+
+  if (classId) {
+    result = await supabaseClient
+      .from("classes")
+      .update(payload)
+      .eq("id", classId);
+  } else {
+    result = await supabaseClient
+      .from("classes")
+      .insert(payload);
+  }
+
+  if (result.error) {
+    showMessage(friendlyError(result.error), "error");
+    return;
+  }
+
+  closeAppModal();
+  showMessage("Đã lưu lớp học.", "success");
+
+  await loadClasses();
+  renderClasses();
+}
+
+async function deleteClass(classId) {
+  if (!confirm("Bạn có chắc chắn muốn xóa lớp học này?")) return;
+
+  const { error } = await supabaseClient
+    .from("classes")
+    .delete()
+    .eq("id", classId);
+
+  if (error) {
+    showMessage(friendlyError(error), "error");
+    return;
+  }
+
+  showMessage("Đã xóa lớp học.", "success");
+
+  await loadClasses();
+  renderClasses();
+}
+
+
+/* =========================================================
+   23. CLASS STUDENTS
+========================================================= */
+
+async function viewClassStudents(classId) {
+  const cls = allClasses.find(item => item.id === classId);
+
+  const { data: members, error } = await supabaseClient
+    .from("class_students")
+    .select("id, student_id, joined_at")
+    .eq("class_id", classId);
+
+  if (error) {
+    showMessage(friendlyError(error), "error");
+    return;
+  }
+
+  const studentIds = (members || []).map(item => item.student_id);
+
+  const students = allStudents.filter(student =>
+    studentIds.includes(student.id)
   );
 
-  if (!student) return;
+  showAppModal(`
+    <h3>👩‍🎓 Học sinh - ${escapeHTML(cls?.name || "")}</h3>
 
-  const action = newStatus === "approved"
-    ? "duyệt"
-    : "từ chối";
+    <button class="app-btn" onclick="openAddStudentToClass('${classId}')">
+      ＋ Thêm học sinh
+    </button>
 
-  if (!confirm(`Bạn có chắc chắn muốn ${action} tài khoản này?`)) {
+    <div class="app-table-wrap">
+      <table class="app-table">
+        <thead>
+          <tr>
+            <th>Họ tên</th>
+            <th>Email</th>
+            <th>Thao tác</th>
+          </tr>
+        </thead>
+
+        <tbody>
+          ${students.map(student => `
+            <tr>
+              <td>${escapeHTML(student.full_name)}</td>
+              <td>${escapeHTML(student.email)}</td>
+              <td>
+                <button class="app-btn danger"
+                  onclick="removeStudentFromClass('${classId}','${student.id}')">
+                  Xóa khỏi lớp
+                </button>
+              </td>
+            </tr>
+          `).join("")}
+        </tbody>
+      </table>
+    </div>
+
+    ${students.length ? "" : `<div class="app-empty">Lớp chưa có học sinh.</div>`}
+  `);
+}
+
+function openAddStudentToClass(classId) {
+  const approvedStudents = allStudents.filter(student =>
+    student.approval_status === "approved"
+  );
+
+  showAppModal(`
+    <h3>＋ Thêm học sinh vào lớp</h3>
+
+    <form onsubmit="addStudentToClass(event,'${classId}')">
+      <label>Chọn học sinh</label>
+
+      <select class="app-select" id="addStudentSelect" required>
+        <option value="">-- Chọn học sinh --</option>
+
+        ${approvedStudents.map(student => `
+          <option value="${student.id}">
+            ${escapeHTML(student.full_name)} - ${escapeHTML(student.email)}
+          </option>
+        `).join("")}
+      </select>
+
+      <button class="app-btn" type="submit">Thêm vào lớp</button>
+      <button class="app-btn danger" type="button" onclick="closeAppModal()">Hủy</button>
+    </form>
+  `);
+}
+
+async function addStudentToClass(event, classId) {
+  event.preventDefault();
+
+  const studentId = $("addStudentSelect").value;
+
+  if (!studentId) {
+    showMessage("Vui lòng chọn học sinh.", "warning");
     return;
   }
 
-  try {
-    const { data, error } = await supabaseClient
-      .from("profiles")
-      .update({
-        approval_status: newStatus
-      })
-      .eq("id", studentId)
-      .eq("role", "student")
-      .select("id, approval_status")
-      .maybeSingle();
+  const { error } = await supabaseClient
+    .from("class_students")
+    .insert({
+      class_id: classId,
+      student_id: studentId
+    });
 
-    if (error) throw error;
-
-    if (!data) {
-      throw new Error(
-        "Không cập nhật được. Hãy kiểm tra quyền RLS của bảng profiles."
-      );
-    }
-
-    alert(
-      newStatus === "approved"
-        ? "Đã duyệt tài khoản học sinh."
-        : "Đã cập nhật trạng thái từ chối."
-    );
-
-    await loadStudents();
-
-  } catch (error) {
-    alert("Lỗi: " + getFriendlyError(error));
+  if (error) {
+    showMessage(friendlyError(error), "error");
+    return;
   }
+
+  showMessage("Đã thêm học sinh vào lớp.", "success");
+
+  await viewClassStudents(classId);
+}
+
+async function removeStudentFromClass(classId, studentId) {
+  if (!confirm("Bạn muốn xóa học sinh này khỏi lớp?")) return;
+
+  const { error } = await supabaseClient
+    .from("class_students")
+    .delete()
+    .eq("class_id", classId)
+    .eq("student_id", studentId);
+
+  if (error) {
+    showMessage(friendlyError(error), "error");
+    return;
+  }
+
+  showMessage("Đã xóa học sinh khỏi lớp.", "success");
+
+  await viewClassStudents(classId);
 }
 
 
 /* =========================================================
-   28. LOAD COURSE, CLASS, SCHEDULE DATA
+   24. LOAD SCHEDULES
 ========================================================= */
 
-async function loadClassData() {
-  const [
-    coursesResult,
-    classesResult,
-    schedulesResult
-  ] = await Promise.all([
+async function loadSchedules() {
+  if (!currentProfile) return;
 
-    supabaseClient
-      .from("courses")
-      .select("*")
-      .order("created_at", { ascending: false }),
+  const { data, error } = await supabaseClient
+    .from("class_schedules")
+    .select("*")
+    .order("study_date", { ascending: true });
 
-    supabaseClient
-      .from("classes")
-      .select("*")
-      .order("created_at", { ascending: false }),
+  if (error) {
+    console.error("Load schedules:", error);
+    return;
+  }
 
-    supabaseClient
+  allSchedules = data || [];
+
+  if (activeDashboardPage === "schedules") renderSchedules();
+}
+
+
+/* =========================================================
+   25. SCHEDULE MANAGEMENT
+========================================================= */
+
+function renderSchedules() {
+  const content = $("dashboardContent");
+  if (!content) return;
+
+  const isTeacher = ["teacher", "admin"].includes(currentProfile?.role);
+
+  content.innerHTML = `
+    <div class="app-panel">
+      <div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap">
+        <h3>📅 Lịch học</h3>
+
+        ${isTeacher
+          ? `<button class="app-btn" onclick="openScheduleForm()">＋ Thêm lịch học</button>`
+          : ""}
+      </div>
+
+      ${allSchedules.map(schedule => {
+        const cls = allClasses.find(c => c.id === schedule.class_id);
+
+        return `
+          <div class="app-panel">
+            <h3>${escapeHTML(schedule.title || cls?.name || "Lịch học")}</h3>
+            <p>Ngày học: ${formatDate(schedule.study_date)}</p>
+            <p>Thời gian: ${escapeHTML(schedule.start_time || "")} - ${escapeHTML(schedule.end_time || "")}</p>
+            <p>Hình thức: ${escapeHTML(schedule.learning_mode || "Chưa xác định")}</p>
+
+            ${schedule.meeting_url ? `
+              <a href="${escapeHTML(schedule.meeting_url)}" target="_blank" rel="noopener noreferrer">
+                Tham gia buổi học
+              </a>
+            ` : ""}
+
+            ${isTeacher ? `
+              <button class="app-btn" onclick="openScheduleForm('${schedule.id}')">Sửa</button>
+              <button class="app-btn danger" onclick="deleteSchedule('${schedule.id}')">Xóa</button>
+            ` : ""}
+          </div>
+        `;
+      }).join("")}
+
+      ${allSchedules.length ? "" : `<div class="app-empty">Chưa có lịch học.</div>`}
+    </div>
+  `;
+}
+
+function openScheduleForm(scheduleId = null) {
+  const schedule = allSchedules.find(item => item.id === scheduleId);
+
+  showAppModal(`
+    <h3>${schedule ? "Sửa lịch học" : "Thêm lịch học"}</h3>
+
+    <form onsubmit="saveSchedule(event,'${scheduleId || ""}')">
+      <label>Lớp học</label>
+      <select class="app-select" id="scheduleClass" required>
+        <option value="">-- Chọn lớp --</option>
+        ${allClasses.map(cls => `
+          <option value="${cls.id}" ${schedule?.class_id === cls.id ? "selected" : ""}>
+            ${escapeHTML(cls.name)}
+          </option>
+        `).join("")}
+      </select>
+
+      <label>Tiêu đề lịch học</label>
+      <input class="app-input" id="scheduleTitle"
+        value="${escapeHTML(schedule?.title || "")}">
+
+      <label>Ngày học</label>
+      <input class="app-input" type="date" id="scheduleDate"
+        value="${escapeHTML(schedule?.study_date || "")}" required>
+
+      <label>Giờ bắt đầu</label>
+      <input class="app-input" type="time" id="scheduleStart"
+        value="${escapeHTML(schedule?.start_time || "")}" required>
+
+      <label>Giờ kết thúc</label>
+      <input class="app-input" type="time" id="scheduleEnd"
+        value="${escapeHTML(schedule?.end_time || "")}" required>
+
+      <label>Hình thức học</label>
+      <select class="app-select" id="scheduleMode">
+        <option value="Online" ${schedule?.learning_mode === "Online" ? "selected" : ""}>Online</option>
+        <option value="Offline" ${schedule?.learning_mode === "Offline" ? "selected" : ""}>Offline</option>
+      </select>
+
+      <label>Link phòng học</label>
+      <input class="app-input" id="scheduleMeeting"
+        value="${escapeHTML(schedule?.meeting_url || "")}">
+
+      <label>Địa điểm</label>
+      <input class="app-input" id="scheduleLocation"
+        value="${escapeHTML(schedule?.location || "")}">
+
+      <label>Ghi chú</label>
+      <textarea class="app-textarea" id="scheduleNotes">${escapeHTML(schedule?.notes || "")}</textarea>
+
+      <button class="app-btn" type="submit">Lưu lịch học</button>
+      <button class="app-btn danger" type="button" onclick="closeAppModal()">Hủy</button>
+    </form>
+  `);
+}
+
+async function saveSchedule(event, scheduleId) {
+  event.preventDefault();
+
+  const payload = {
+    class_id: $("scheduleClass").value,
+    teacher_id: currentProfile.id,
+    title: $("scheduleTitle").value.trim(),
+    study_date: $("scheduleDate").value,
+    start_time: $("scheduleStart").value,
+    end_time: $("scheduleEnd").value,
+    learning_mode: $("scheduleMode").value,
+    meeting_url: $("scheduleMeeting").value.trim(),
+    location: $("scheduleLocation").value.trim(),
+    notes: $("scheduleNotes").value.trim()
+  };
+
+  if (!payload.class_id || !payload.study_date) {
+    showMessage("Vui lòng nhập đầy đủ thông tin bắt buộc.", "warning");
+    return;
+  }
+
+  let result;
+
+  if (scheduleId) {
+    result = await supabaseClient
       .from("class_schedules")
-      .select("*")
-      .order("created_at", { ascending: false })
+      .update(payload)
+      .eq("id", scheduleId);
+  } else {
+    result = await supabaseClient
+      .from("class_schedules")
+      .insert(payload);
+  }
 
-  ]);
+  if (result.error) {
+    showMessage(friendlyError(result.error), "error");
+    return;
+  }
 
-  if (coursesResult.error) throw coursesResult.error;
-  if (classesResult.error) throw classesResult.error;
-  if (schedulesResult.error) throw schedulesResult.error;
+  closeAppModal();
+  showMessage("Đã lưu lịch học.", "success");
 
-  allCourses = coursesResult.data || [];
-  allClasses = classesResult.data || [];
-  allSchedules = schedulesResult.data || [];
+  await loadSchedules();
+  renderSchedules();
+}
+
+async function deleteSchedule(scheduleId) {
+  if (!confirm("Bạn có chắc chắn muốn xóa lịch học này?")) return;
+
+  const { error } = await supabaseClient
+    .from("class_schedules")
+    .delete()
+    .eq("id", scheduleId);
+
+  if (error) {
+    showMessage(friendlyError(error), "error");
+    return;
+  }
+
+  showMessage("Đã xóa lịch học.", "success");
+
+  await loadSchedules();
+  renderSchedules();
 }
 
 
 /* =========================================================
-   29. CLASS MANAGEMENT PAGE
+   26. STUDENT VIEW - COURSES
 ========================================================= */
 
-async function renderClassManagement() {
-  const content = document.getElementById("adminContent");
+async function loadStudentCourses() {
+  const target = $("studentCourseList");
+  if (!target || !currentProfile) return;
 
+  const { data: memberships, error } = await supabaseClient
+    .from("class_students")
+    .select("class_id")
+    .eq("student_id", currentProfile.id);
+
+  if (error) {
+    target.textContent = friendlyError(error);
+    return;
+  }
+
+  const classIds = (memberships || []).map(item => item.class_id);
+
+  const myClasses = allClasses.filter(cls => classIds.includes(cls.id));
+
+  if (!myClasses.length) {
+    target.textContent = "Bạn chưa được xếp vào lớp học nào.";
+    return;
+  }
+
+  target.innerHTML = myClasses.map(cls => {
+    const course = allCourses.find(c => c.id === cls.course_id);
+
+    return `
+      <div style="padding:12px;border-bottom:1px solid #ffffff18">
+        <strong>${escapeHTML(cls.name)}</strong>
+        <p>${escapeHTML(course?.name || "Chưa liên kết khóa học")}</p>
+      </div>
+    `;
+  }).join("");
+}
+
+
+/* =========================================================
+   27. STUDENT VIEW - SCHEDULES
+========================================================= */
+
+async function loadStudentSchedules() {
+  const target = $("studentScheduleList");
+  if (!target || !currentProfile) return;
+
+  const { data: memberships, error } = await supabaseClient
+    .from("class_students")
+    .select("class_id")
+    .eq("student_id", currentProfile.id);
+
+  if (error) {
+    target.textContent = friendlyError(error);
+    return;
+  }
+
+  const classIds = (memberships || []).map(item => item.class_id);
+
+  const schedules = allSchedules
+    .filter(item => classIds.includes(item.class_id))
+    .sort((a, b) => new Date(a.study_date) - new Date(b.study_date));
+
+  if (!schedules.length) {
+    target.textContent = "Hiện chưa có lịch học.";
+    return;
+  }
+
+  target.innerHTML = schedules.map(schedule => `
+    <div style="padding:12px;border-bottom:1px solid #ffffff18">
+      <strong>${escapeHTML(schedule.title || "Buổi học")}</strong>
+      <p>${formatDate(schedule.study_date)}</p>
+      <p>${escapeHTML(schedule.start_time || "")} - ${escapeHTML(schedule.end_time || "")}</p>
+      ${schedule.meeting_url
+        ? `<a href="${escapeHTML(schedule.meeting_url)}" target="_blank" rel="noopener noreferrer">Vào lớp học</a>`
+        : ""}
+    </div>
+  `).join("");
+}
+
+
+/* =========================================================
+   28. PLACEHOLDER FOR FUTURE MODULES
+========================================================= */
+
+function renderPlaceholder(moduleName) {
+  const content = $("dashboardContent");
   if (!content) return;
 
   content.innerHTML = `
-    <div class="admin-empty">
-      Đang tải khóa học và lớp học...
-    </div>
-  `;
-
-  try {
-    await loadClassData();
-
-    content.innerHTML = `
-      <div class="admin-welcome">
-        <div class="eyebrow">COURSES & CLASSES</div>
-        <h1>Quản lý khóa học và lớp học</h1>
-        <p>
-          Tạo khóa học, mở lớp và sắp xếp lịch học cho học sinh.
-        </p>
+    <div class="app-panel">
+      <h3>📌 ${escapeHTML(moduleName)}</h3>
+      <div class="app-empty">
+        Khu vực ${escapeHTML(moduleName)} đã được bố trí.
+        Chức năng quản lý chi tiết sẽ được kết nối ở bước tiếp theo.
       </div>
-
-      <div class="admin-stats">
-
-        <div class="admin-stat-card">
-          <span>Tổng khóa học</span>
-          <strong>${allCourses.length}</strong>
-        </div>
-
-        <div class="admin-stat-card">
-          <span>Tổng lớp học</span>
-          <strong>${allClasses.length}</strong>
-        </div>
-
-        <div class="admin-stat-card">
-          <span>Lịch học đã tạo</span>
-          <strong>${allSchedules.length}</strong>
-        </div>
-
-        <div class="admin-stat-card">
-          <span>Giáo viên quản lý</span>
-          <strong>1</strong>
-        </div>
-
-      </div>
-
-      <div class="admin-panel">
-
-        <div class="admin-section-title">
-          <div>
-            <h3>① Tạo khóa học mới</h3>
-            <p class="admin-muted">
-              Ví dụ: HSK 1, HSK 2, HSK 3, Giao tiếp tiếng Trung.
-            </p>
-          </div>
-        </div>
-
-        <form id="courseForm" class="admin-form-grid">
-
-          <div class="admin-field">
-            <label>Tên khóa học *</label>
-            <input class="admin-input"
-              name="name"
-              required
-              placeholder="Ví dụ: Khóa học HSK 1">
-          </div>
-
-          <div class="admin-field">
-            <label>Trình độ</label>
-            <input class="admin-input"
-              name="level"
-              placeholder="Ví dụ: HSK 1">
-          </div>
-
-          <div class="admin-field full">
-            <label>Mô tả khóa học</label>
-            <textarea class="admin-textarea"
-              name="description"
-              placeholder="Giới thiệu nội dung khóa học..."></textarea>
-          </div>
-
-          <div class="admin-field full">
-            <button class="admin-primary" type="submit">
-              ＋ Tạo khóa học
-            </button>
-          </div>
-
-        </form>
-
-      </div>
-
-      <div class="admin-panel">
-
-        <h3>② Danh sách khóa học</h3>
-
-        <div id="courseList" class="admin-card-grid">
-          ${renderCourseCards()}
-        </div>
-
-      </div>
-
-      <div class="admin-panel">
-
-        <h3>③ Tạo lớp học mới</h3>
-
-        <p class="admin-muted">
-          Chọn khóa học tương ứng để phân loại lớp.
-        </p>
-
-        <form id="classForm" class="admin-form-grid">
-
-          <div class="admin-field">
-            <label>Tên lớp học *</label>
-            <input class="admin-input"
-              name="name"
-              required
-              placeholder="Ví dụ: HSK 1 - Lớp tối thứ 2, 4, 6">
-          </div>
-
-          <div class="admin-field">
-            <label>Thuộc khóa học</label>
-
-            <select class="admin-select" name="course_id">
-              <option value="">-- Chưa chọn khóa học --</option>
-
-              ${allCourses.map(course => `
-                <option value="${course.id}">
-                  ${escapeHTML(course.name)}
-                </option>
-              `).join("")}
-
-            </select>
-          </div>
-
-          <div class="admin-field full">
-            <label>Mô tả lớp học</label>
-            <textarea class="admin-textarea"
-              name="description"
-              placeholder="Thông tin về lớp học..."></textarea>
-          </div>
-
-          <div class="admin-field full">
-            <button class="admin-primary" type="submit">
-              ＋ Tạo lớp học
-            </button>
-          </div>
-
-        </form>
-
-      </div>
-
-      <div class="admin-panel">
-
-        <h3>④ Danh sách lớp học và lịch học</h3>
-
-        <p class="admin-muted">
-          Mỗi lớp có thể tạo nhiều lịch học.
-          Lịch có thể lặp lại hàng tuần hoặc tổ chức vào một ngày cụ thể.
-        </p>
-
-        <div id="classList" class="admin-card-grid">
-          ${renderClassCards()}
-        </div>
-
-      </div>
-    `;
-
-    document.getElementById("courseForm")
-      .addEventListener("submit", saveCourse);
-
-    document.getElementById("classForm")
-      .addEventListener("submit", saveClass);
-
-  } catch (error) {
-    content.innerHTML = `
-      <div class="admin-panel">
-        <h3>Không thể tải dữ liệu lớp học</h3>
-
-        <p class="admin-muted">
-          ${escapeHTML(getFriendlyError(error))}
-        </p>
-
-        <button class="admin-primary"
-          onclick="loadDashboardPage()">
-          Thử lại
-        </button>
-      </div>
-    `;
-  }
-}
-
-
-/* =========================================================
-   30. COURSE CARDS
-========================================================= */
-
-function renderCourseCards() {
-  if (!allCourses.length) {
-    return `
-      <div class="admin-empty">
-        Chưa có khóa học nào. Hãy tạo khóa học đầu tiên.
-      </div>
-    `;
-  }
-
-  return allCourses.map(course => {
-    const numberOfClasses = allClasses.filter(
-      item => item.course_id === course.id
-    ).length;
-
-    return `
-      <div class="admin-data-card">
-
-        <h4>${escapeHTML(course.name)}</h4>
-
-        <p>
-          <strong>Trình độ:</strong>
-          ${escapeHTML(course.level || "Chưa phân loại")}
-        </p>
-
-        <p>
-          ${escapeHTML(course.description || "Chưa có mô tả.")}
-        </p>
-
-        <p>
-          <strong>Số lớp:</strong> ${numberOfClasses}
-        </p>
-
-        <button class="admin-secondary"
-          onclick="editCourse('${course.id}')">
-          Sửa khóa học
-        </button>
-
-        <button class="admin-danger"
-          onclick="deleteCourse('${course.id}')">
-          Xóa
-        </button>
-
-      </div>
-    `;
-  }).join("");
-}
-
-
-/* =========================================================
-   31. SAVE COURSE
-========================================================= */
-
-async function saveCourse(event) {
-  event.preventDefault();
-
-  const form = event.currentTarget;
-  const data = new FormData(form);
-
-  const name = String(data.get("name") || "").trim();
-  const level = String(data.get("level") || "").trim();
-  const description = String(data.get("description") || "").trim();
-
-  if (!name) {
-    alert("Vui lòng nhập tên khóa học.");
-    return;
-  }
-
-  const button = form.querySelector('button[type="submit"]');
-
-  button.disabled = true;
-  button.textContent = "Đang lưu...";
-
-  try {
-    const { error } = await supabaseClient
-      .from("courses")
-      .insert({
-        teacher_id: currentProfile.id,
-        name,
-        level,
-        description,
-        status: "active"
-      });
-
-    if (error) throw error;
-
-    alert("Đã tạo khóa học thành công.");
-
-    await renderClassManagement();
-
-  } catch (error) {
-    alert(
-      "Không thể tạo khóa học: " +
-      getFriendlyError(error)
-    );
-
-    button.disabled = false;
-    button.textContent = "＋ Tạo khóa học";
-  }
-}
-
-
-/* =========================================================
-   32. EDIT COURSE
-========================================================= */
-
-async function editCourse(courseId) {
-  const course = allCourses.find(
-    item => item.id === courseId
-  );
-
-  if (!course) return;
-
-  const name = prompt("Tên khóa học:", course.name);
-
-  if (name === null) return;
-
-  if (!name.trim()) {
-    alert("Tên khóa học không được để trống.");
-    return;
-  }
-
-  const level = prompt(
-    "Trình độ:",
-    course.level || ""
-  );
-
-  if (level === null) return;
-
-  const description = prompt(
-    "Mô tả khóa học:",
-    course.description || ""
-  );
-
-  if (description === null) return;
-
-  try {
-    const { error } = await supabaseClient
-      .from("courses")
-      .update({
-        name: name.trim(),
-        level: level.trim(),
-        description: description.trim(),
-        updated_at: new Date().toISOString()
-      })
-      .eq("id", courseId);
-
-    if (error) throw error;
-
-    alert("Đã cập nhật khóa học.");
-
-    await renderClassManagement();
-
-  } catch (error) {
-    alert(
-      "Không thể sửa khóa học: " +
-      getFriendlyError(error)
-    );
-  }
-}
-
-
-/* =========================================================
-   33. DELETE COURSE
-========================================================= */
-
-async function deleteCourse(courseId) {
-  const course = allCourses.find(
-    item => item.id === courseId
-  );
-
-  if (!course) return;
-
-  const linkedClasses = allClasses.filter(
-    item => item.course_id === courseId
-  );
-
-  if (linkedClasses.length) {
-    alert(
-      "Khóa học này đang có lớp học. " +
-      "Hãy chuyển hoặc xóa các lớp liên quan trước."
-    );
-
-    return;
-  }
-
-  if (!confirm(
-    `Bạn có chắc muốn xóa khóa học "${course.name}"?`
-  )) {
-    return;
-  }
-
-  try {
-    const { error } = await supabaseClient
-      .from("courses")
-      .delete()
-      .eq("id", courseId);
-
-    if (error) throw error;
-
-    alert("Đã xóa khóa học.");
-
-    await renderClassManagement();
-
-  } catch (error) {
-    alert(
-      "Không thể xóa khóa học: " +
-      getFriendlyError(error)
-    );
-  }
-}
-
-
-/* =========================================================
-   34. SAVE CLASS
-========================================================= */
-
-async function saveClass(event) {
-  event.preventDefault();
-
-  const form = event.currentTarget;
-  const data = new FormData(form);
-
-  const name = String(data.get("name") || "").trim();
-  const courseId = String(data.get("course_id") || "").trim();
-  const description = String(data.get("description") || "").trim();
-
-  if (!name) {
-    alert("Vui lòng nhập tên lớp học.");
-    return;
-  }
-
-  const button = form.querySelector('button[type="submit"]');
-
-  button.disabled = true;
-  button.textContent = "Đang lưu...";
-
-  try {
-    const { error } = await supabaseClient
-      .from("classes")
-      .insert({
-        teacher_id: currentProfile.id,
-        name,
-        course_id: courseId || null,
-        description,
-        status: "active"
-      });
-
-    if (error) throw error;
-
-    alert("Đã tạo lớp học thành công.");
-
-    await renderClassManagement();
-
-  } catch (error) {
-    alert(
-      "Không thể tạo lớp học: " +
-      getFriendlyError(error)
-    );
-
-    button.disabled = false;
-    button.textContent = "＋ Tạo lớp học";
-  }
-}
-
-
-/* =========================================================
-   35. CLASS CARDS
-========================================================= */
-
-function renderClassCards() {
-  if (!allClasses.length) {
-    return `
-      <div class="admin-empty">
-        Chưa có lớp học nào. Hãy tạo lớp đầu tiên.
-      </div>
-    `;
-  }
-
-  return allClasses.map(classItem => {
-    const course = allCourses.find(
-      item => item.id === classItem.course_id
-    );
-
-    const schedules = allSchedules.filter(
-      item => item.class_id === classItem.id
-    );
-
-    return `
-      <div class="admin-data-card">
-
-        <h4>${escapeHTML(classItem.name)}</h4>
-
-        <p>
-          <strong>Khóa học:</strong>
-          ${escapeHTML(course?.name || "Chưa gắn khóa học")}
-        </p>
-
-        <p>
-          ${escapeHTML(classItem.description || "Chưa có mô tả.")}
-        </p>
-
-        <div class="admin-schedule-item">
-
-          <strong>Lịch học (${schedules.length})</strong>
-
-          ${schedules.length
-            ? schedules.map(schedule => `
-              <div style="padding-top:9px;border-top:1px solid #45345f;margin-top:8px;">
-
-                ${formatSchedule(schedule)}
-
-                <br>
-
-                <button class="admin-danger"
-                  onclick="deleteSchedule('${schedule.id}')">
-                  Xóa lịch
-                </button>
-
-              </div>
-            `).join("")
-            : `<p>Chưa có lịch học.</p>`
-          }
-
-        </div>
-
-        <button class="admin-primary"
-          onclick="showScheduleForm('${classItem.id}')">
-          ＋ Thêm lịch học
-        </button>
-
-        <button class="admin-primary"
-          onclick="showClassStudents('${classItem.id}')">
-          ♙ Quản lý học sinh
-        </button>
-
-        <button class="admin-secondary"
-          onclick="editClass('${classItem.id}')">
-          Sửa lớp
-        </button>
-
-        <button class="admin-danger"
-          onclick="deleteClass('${classItem.id}')">
-          Xóa lớp
-        </button>
-
-        <div id="scheduleForm-${classItem.id}"></div>
-
-        <div id="classStudents-${classItem.id}"></div>
-
-      </div>
-    `;
-  }).join("");
-}
-
-
-/* =========================================================
-   36. EDIT CLASS
-========================================================= */
-
-async function editClass(classId) {
-  const classItem = allClasses.find(
-    item => item.id === classId
-  );
-
-  if (!classItem) return;
-
-  const name = prompt(
-    "Tên lớp học:",
-    classItem.name
-  );
-
-  if (name === null) return;
-
-  if (!name.trim()) {
-    alert("Tên lớp không được để trống.");
-    return;
-  }
-
-  const description = prompt(
-    "Mô tả lớp học:",
-    classItem.description || ""
-  );
-
-  if (description === null) return;
-
-  const courseOptions = allCourses.map(
-    (course, index) => `${index + 1}. ${course.name}`
-  ).join("\n");
-
-  let courseId = classItem.course_id || "";
-
-  if (allCourses.length) {
-    const currentIndex = allCourses.findIndex(
-      course => course.id === courseId
-    );
-
-    const selected = prompt(
-      "Chọn số thứ tự khóa học muốn gắn cho lớp:\n" +
-      "0. Không gắn khóa học\n" +
-      courseOptions,
-      String(currentIndex >= 0 ? currentIndex + 1 : 0)
-    );
-
-    if (selected === null) return;
-
-    const number = Number(selected);
-
-    if (
-      !Number.isInteger(number) ||
-      number < 0 ||
-      number > allCourses.length
-    ) {
-      alert("Số thứ tự khóa học không hợp lệ.");
-      return;
-    }
-
-    courseId = number === 0
-      ? ""
-      : allCourses[number - 1].id;
-  }
-
-  try {
-    const { error } = await supabaseClient
-      .from("classes")
-      .update({
-        name: name.trim(),
-        description: description.trim(),
-        course_id: courseId || null
-      })
-      .eq("id", classId);
-
-    if (error) throw error;
-
-    alert("Đã cập nhật lớp học.");
-
-    await renderClassManagement();
-
-  } catch (error) {
-    alert(
-      "Không thể sửa lớp: " +
-      getFriendlyError(error)
-    );
-  }
-}
-
-
-/* =========================================================
-   37. DELETE CLASS
-========================================================= */
-
-async function deleteClass(classId) {
-  const classItem = allClasses.find(
-    item => item.id === classId
-  );
-
-  if (!classItem) return;
-
-  if (!confirm(
-    `Bạn có chắc muốn xóa lớp "${classItem.name}"?\n` +
-    "Các dữ liệu liên quan có thể bị ảnh hưởng."
-  )) {
-    return;
-  }
-
-  try {
-    const { error } = await supabaseClient
-      .from("classes")
-      .delete()
-      .eq("id", classId);
-
-    if (error) throw error;
-
-    alert("Đã xóa lớp học.");
-
-    await renderClassManagement();
-
-  } catch (error) {
-    alert(
-      "Không thể xóa lớp: " +
-      getFriendlyError(error)
-    );
-  }
-}
-
-
-/* =========================================================
-   38. ADD SCHEDULE FORM
-========================================================= */
-
-function showScheduleForm(classId) {
-  const holder = document.getElementById(
-    `scheduleForm-${classId}`
-  );
-
-  if (!holder) return;
-
-  holder.innerHTML = `
-    <div class="admin-schedule-item">
-
-      <h4>Thêm lịch học</h4>
-
-      <form onsubmit="saveSchedule(event, '${classId}')"
-        class="admin-form-grid">
-
-        <div class="admin-field full">
-          <label>Tên buổi học</label>
-
-          <input class="admin-input"
-            name="title"
-            placeholder="Ví dụ: Buổi 1 - Bài 1"
-            required>
-        </div>
-
-        <div class="admin-field">
-          <label>Loại lịch</label>
-
-          <select class="admin-select"
-            name="schedule_type"
-            onchange="toggleScheduleType(this, '${classId}')">
-
-            <option value="weekly">
-              Lặp lại hàng tuần
-            </option>
-
-            <option value="specific">
-              Một ngày cụ thể
-            </option>
-
-          </select>
-        </div>
-
-        <div class="admin-field" id="weeklyField-${classId}">
-          <label>Thứ trong tuần</label>
-
-          <select class="admin-select" name="day_of_week">
-            <option value="1">Thứ Hai</option>
-            <option value="2">Thứ Ba</option>
-            <option value="3">Thứ Tư</option>
-            <option value="4">Thứ Năm</option>
-            <option value="5">Thứ Sáu</option>
-            <option value="6">Thứ Bảy</option>
-            <option value="0">Chủ nhật</option>
-          </select>
-        </div>
-
-        <div class="admin-field"
-          id="specificField-${classId}"
-          style="display:none;">
-
-          <label>Ngày học</label>
-
-          <input class="admin-input"
-            type="date"
-            name="study_date">
-
-        </div>
-
-        <div class="admin-field">
-          <label>Giờ bắt đầu</label>
-
-          <input class="admin-input"
-            type="time"
-            name="start_time"
-            required>
-        </div>
-
-        <div class="admin-field">
-          <label>Giờ kết thúc</label>
-
-          <input class="admin-input"
-            type="time"
-            name="end_time"
-            required>
-        </div>
-
-        <div class="admin-field">
-          <label>Hình thức học</label>
-
-          <select class="admin-select" name="learning_mode">
-            <option value="online">Trực tuyến</option>
-            <option value="offline">Trực tiếp</option>
-            <option value="hybrid">Kết hợp</option>
-          </select>
-        </div>
-
-        <div class="admin-field">
-          <label>Địa điểm học</label>
-
-          <input class="admin-input"
-            name="location"
-            placeholder="Địa điểm nếu học trực tiếp">
-        </div>
-
-        <div class="admin-field full">
-          <label>Đường link học trực tuyến</label>
-
-          <input class="admin-input"
-            type="url"
-            name="meeting_url"
-            placeholder="https://meet.google.com/...">
-        </div>
-
-        <div class="admin-field full">
-          <label>Ghi chú</label>
-
-          <textarea class="admin-textarea"
-            name="notes"
-            placeholder="Nội dung cần lưu ý..."></textarea>
-        </div>
-
-        <div class="admin-field full">
-
-          <button class="admin-primary" type="submit">
-            Lưu lịch học
-          </button>
-
-          <button class="admin-secondary"
-            type="button"
-            onclick="document.getElementById('scheduleForm-${classId}').innerHTML=''">
-            Đóng
-          </button>
-
-        </div>
-
-      </form>
-
     </div>
   `;
 }
 
 
 /* =========================================================
-   39. TOGGLE SCHEDULE TYPE
+   29. ACCOUNT SETTINGS
 ========================================================= */
 
-function toggleScheduleType(select, classId) {
-  const weekly = document.getElementById(
-    `weeklyField-${classId}`
-  );
+function renderSettings() {
+  const content = $("dashboardContent");
+  if (!content || !currentProfile) return;
 
-  const specific = document.getElementById(
-    `specificField-${classId}`
-  );
+  content.innerHTML = `
+    <div class="app-panel">
+      <h3>⚙️ Thông tin tài khoản</h3>
 
-  if (!weekly || !specific) return;
+      <label>Họ và tên</label>
+      <input class="app-input" value="${escapeHTML(currentProfile.full_name)}" disabled>
 
-  const isWeekly = select.value === "weekly";
+      <label>Email</label>
+      <input class="app-input" value="${escapeHTML(currentProfile.email)}" disabled>
 
-  weekly.style.display = isWeekly ? "flex" : "none";
-  specific.style.display = isWeekly ? "none" : "flex";
-}
+      <label>Vai trò</label>
+      <input class="app-input" value="${escapeHTML(currentProfile.role)}" disabled>
 
-
-/* =========================================================
-   40. SAVE SCHEDULE
-========================================================= */
-
-async function saveSchedule(event, classId) {
-  event.preventDefault();
-
-  const form = event.currentTarget;
-  const data = new FormData(form);
-
-  const scheduleType = data.get("schedule_type");
-
-  const startTime = data.get("start_time");
-  const endTime = data.get("end_time");
-
-  if (!startTime || !endTime || endTime <= startTime) {
-    alert("Giờ kết thúc phải sau giờ bắt đầu.");
-    return;
-  }
-
-  const studyDate = data.get("study_date");
-
-  if (scheduleType === "specific" && !studyDate) {
-    alert("Vui lòng chọn ngày học.");
-    return;
-  }
-
-  const title = String(data.get("title") || "").trim();
-
-  if (!title) {
-    alert("Vui lòng nhập tên buổi học.");
-    return;
-  }
-
-  const schedule = {
-    teacher_id: currentProfile.id,
-    class_id: classId,
-    title,
-
-    day_of_week: scheduleType === "weekly"
-      ? Number(data.get("day_of_week"))
-      : null,
-
-    study_date: scheduleType === "specific"
-      ? studyDate
-      : null,
-
-    start_time: startTime,
-    end_time: endTime,
-
-    learning_mode: data.get("learning_mode"),
-
-    meeting_url:
-      String(data.get("meeting_url") || "").trim() || null,
-
-    location:
-      String(data.get("location") || "").trim() || null,
-
-    notes:
-      String(data.get("notes") || "").trim() || null
-  };
-
-  const button = form.querySelector('button[type="submit"]');
-
-  button.disabled = true;
-  button.textContent = "Đang lưu...";
-
-  try {
-    const { error } = await supabaseClient
-      .from("class_schedules")
-      .insert(schedule);
-
-    if (error) throw error;
-
-    alert("Đã lưu lịch học thành công.");
-
-    await renderClassManagement();
-
-  } catch (error) {
-    alert(
-      "Không thể lưu lịch học: " +
-      getFriendlyError(error)
-    );
-
-    button.disabled = false;
-    button.textContent = "Lưu lịch học";
-  }
-}
-
-
-/* =========================================================
-   41. FORMAT SCHEDULE
-========================================================= */
-
-function formatSchedule(schedule) {
-  const days = [
-    "Chủ nhật",
-    "Thứ Hai",
-    "Thứ Ba",
-    "Thứ Tư",
-    "Thứ Năm",
-    "Thứ Sáu",
-    "Thứ Bảy"
-  ];
-
-  const dateText = schedule.study_date
-    ? formatDate(schedule.study_date)
-    : days[schedule.day_of_week] || "Chưa chọn ngày";
-
-  const modeLabels = {
-    online: "Trực tuyến",
-    offline: "Trực tiếp",
-    hybrid: "Kết hợp"
-  };
-
-  const mode =
-    modeLabels[schedule.learning_mode] ||
-    schedule.learning_mode ||
-    "";
-
-  const start = String(schedule.start_time || "").slice(0, 5);
-  const end = String(schedule.end_time || "").slice(0, 5);
-
-  return `
-    <strong>
-      ${escapeHTML(schedule.title || "Buổi học")}
-    </strong>
-
-    <br>
-
-    ${escapeHTML(dateText)}
-    · ${escapeHTML(start)}
-    – ${escapeHTML(end)}
-
-    <br>
-
-    Hình thức: ${escapeHTML(mode)}
-
-    <br>
-
-    ${schedule.location
-      ? `Địa điểm: ${escapeHTML(schedule.location)}<br>`
-      : ""
-    }
-
-    ${schedule.meeting_url
-      ? `Link học:
-        <a href="${escapeHTML(schedule.meeting_url)}"
-          target="_blank"
-          rel="noopener noreferrer"
-          style="color:#8edfe8;">
-          Mở phòng học
-        </a>
-        <br>`
-      : ""
-    }
-
-    ${schedule.notes
-      ? `Ghi chú: ${escapeHTML(schedule.notes)}`
-      : ""
-    }
+      <button class="app-btn danger" onclick="handleLogout()">Đăng xuất</button>
+    </div>
   `;
 }
 
 
 /* =========================================================
-   42. DELETE SCHEDULE
+   30. APP MODAL
 ========================================================= */
 
-async function deleteSchedule(scheduleId) {
-  if (!confirm("Bạn có chắc muốn xóa lịch học này?")) {
-    return;
-  }
+function showAppModal(html) {
+  closeAppModal();
 
-  try {
-    const { error } = await supabaseClient
-      .from("class_schedules")
-      .delete()
-      .eq("id", scheduleId);
+  const modal = document.createElement("div");
+  modal.className = "app-modal";
+  modal.id = "appModal";
 
-    if (error) throw error;
-
-    alert("Đã xóa lịch học.");
-
-    await renderClassManagement();
-
-  } catch (error) {
-    alert(
-      "Không thể xóa lịch học: " +
-      getFriendlyError(error)
-    );
-  }
-}
-
-
-/* =========================================================
-   43. CLASS STUDENT ENROLLMENT
-========================================================= */
-
-async function showClassStudents(classId) {
-  const holder = document.getElementById(
-    `classStudents-${classId}`
-  );
-
-  if (!holder) return;
-
-  holder.innerHTML = `
-    <div class="admin-schedule-item">
-      <p>Đang tải danh sách học sinh...</p>
+  modal.innerHTML = `
+    <div class="app-modal-content">
+      ${html}
     </div>
   `;
 
-  try {
-    const { data: members, error: membersError } =
-      await supabaseClient
-        .from("class_students")
-        .select("id, student_id, joined_at")
-        .eq("class_id", classId)
-        .order("joined_at", { ascending: false });
+  modal.addEventListener("click", event => {
+    if (event.target === modal) closeAppModal();
+  });
 
-    if (membersError) throw membersError;
+  document.body.appendChild(modal);
+}
 
-    const memberIds = (members || []).map(
-      member => member.student_id
-    );
-
-    let memberProfiles = [];
-
-    if (memberIds.length) {
-      const { data, error } = await supabaseClient
-        .from("profiles")
-        .select("id, full_name, email, role, approval_status")
-        .in("id", memberIds);
-
-      if (error) throw error;
-
-      memberProfiles = data || [];
-    }
-
-    const { data: availableStudents, error: studentsError } =
-      await supabaseClient
-        .from("profiles")
-        .select("id, full_name, email")
-        .eq("role", "student")
-        .eq("approval_status", "approved")
-        .order("full_name");
-
-    if (studentsError) throw studentsError;
-
-    const enrolledIds = memberIds;
-
-    const available = (availableStudents || []).filter(
-      student => !enrolledIds.includes(student.id)
-    );
-
-    holder.innerHTML = `
-      <div class="admin-schedule-item">
-
-        <h4>♙ Quản lý học sinh trong lớp</h4>
-
-        <p class="admin-muted">
-          Hiện có ${(members || []).length} học sinh trong lớp này.
-        </p>
-
-        <div class="admin-field">
-
-          <label>Chọn học sinh đã được duyệt</label>
-
-          <select class="admin-select"
-            id="student-select-${classId}">
-
-            <option value="">-- Chọn học sinh --</option>
-
-            ${available.map(student => `
-              <option value="${student.id}">
-                ${escapeHTML(student.full_name || "Chưa có tên")}
-                — ${escapeHTML(student.email || "")}
-              </option>
-            `).join("")}
-
-          </select>
-
-        </div>
-
-        <button class="admin-primary"
-          onclick="addStudentToClass('${classId}')">
-          ＋ Thêm học sinh vào lớp
-        </button>
-
-        <hr style="border-color:#45345f;margin:16px 0;">
-
-        <h4>Danh sách thành viên</h4>
-
-        ${(members || []).length
-          ? members.map(member => {
-              const student = memberProfiles.find(
-                item => item.id === member.student_id
-              );
-
-              return `
-                <div class="admin-schedule-item">
-
-                  <strong>
-                    ${escapeHTML(student?.full_name || "Học sinh")}
-                  </strong>
-
-                  <p>
-                    ${escapeHTML(student?.email || "Không có email")}
-                  </p>
-
-                  <p class="admin-help">
-                    Trạng thái:
-                    ${statusLabel(student?.approval_status)}
-                  </p>
-
-                  <p class="admin-help">
-                    Ngày tham gia: ${formatDate(member.joined_at)}
-                  </p>
-
-                  <button class="admin-danger"
-                    onclick="removeStudentFromClass('${classId}','${member.student_id}')">
-                    Xóa khỏi lớp
-                  </button>
-
-                </div>
-              `;
-            }).join("")
-          : `
-            <p class="admin-empty">
-              Lớp chưa có học sinh nào.
-            </p>
-          `
-        }
-
-        <button class="admin-secondary"
-          onclick="showClassStudents('${classId}')">
-          ↻ Làm mới danh sách
-        </button>
-
-      </div>
-    `;
-
-  } catch (error) {
-    holder.innerHTML = `
-      <div class="admin-schedule-item">
-
-        <p>Không thể tải danh sách học sinh.</p>
-
-        <p class="admin-help">
-          ${escapeHTML(getFriendlyError(error))}
-        </p>
-
-        <button class="admin-secondary"
-          onclick="showClassStudents('${classId}')">
-          Thử lại
-        </button>
-
-      </div>
-    `;
-  }
+function closeAppModal() {
+  $("appModal")?.remove();
 }
 
 
 /* =========================================================
-   44. ADD STUDENT TO CLASS
+   31. LOGOUT
 ========================================================= */
 
-async function addStudentToClass(classId) {
-  const select = document.getElementById(
-    `student-select-${classId}`
-  );
-
-  const studentId = select?.value;
-
-  if (!studentId) {
-    alert("Vui lòng chọn học sinh.");
-    return;
-  }
-
+async function handleLogout() {
   try {
-    const { data: existing, error: checkError } =
-      await supabaseClient
-        .from("class_students")
-        .select("id")
-        .eq("class_id", classId)
-        .eq("student_id", studentId)
-        .maybeSingle();
-
-    if (checkError) throw checkError;
-
-    if (existing) {
-      alert("Học sinh này đã có trong lớp.");
-      return;
-    }
-
-    const { error } = await supabaseClient
-      .from("class_students")
-      .insert({
-        class_id: classId,
-        student_id: studentId
-      });
+    const { error } = await supabaseClient.auth.signOut();
 
     if (error) throw error;
 
-    alert("Đã thêm học sinh vào lớp thành công.");
+    currentProfile = null;
+    allStudents = [];
+    allCourses = [];
+    allClasses = [];
+    allSchedules = [];
 
-    await showClassStudents(classId);
+    restorePublicPage();
+
+    showMessage("Bạn đã đăng xuất.", "success");
 
   } catch (error) {
-    alert(
-      "Không thể thêm học sinh: " +
-      getFriendlyError(error)
-    );
+    console.error(error);
+    showMessage(friendlyError(error), "error");
   }
 }
 
 
 /* =========================================================
-   45. REMOVE STUDENT FROM CLASS
+   32. MOBILE MENU
 ========================================================= */
 
-async function removeStudentFromClass(classId, studentId) {
-  if (!confirm(
-    "Bạn có chắc muốn xóa học sinh này khỏi lớp?"
-  )) {
-    return;
+function setupMobileMenu() {
+  const toggle = $("menuToggle");
+  const nav = $("navLinks");
+
+  if (!toggle || !nav) return;
+
+  toggle.addEventListener("click", () => {
+    nav.classList.toggle("active");
+  });
+}
+
+
+/* =========================================================
+   33. CONNECT BUTTONS AND FORMS
+========================================================= */
+
+function setupAuthEvents() {
+  const registerForm = $("registerForm");
+  const loginForm = $("loginForm");
+  const teacherForm = $("teacherLoginForm");
+
+  if (registerForm && registerForm.tagName === "FORM") {
+    registerForm.addEventListener("submit", registerStudent);
   }
 
-  try {
-    const { error } = await supabaseClient
-      .from("class_students")
-      .delete()
-      .eq("class_id", classId)
-      .eq("student_id", studentId);
+  if (loginForm && loginForm.tagName === "FORM") {
+    loginForm.addEventListener("submit", studentLogin);
+  }
 
-    if (error) throw error;
-
-    alert("Đã xóa học sinh khỏi lớp.");
-
-    await showClassStudents(classId);
-
-  } catch (error) {
-    alert(
-      "Không thể xóa học sinh: " +
-      getFriendlyError(error)
-    );
+  if (teacherForm && teacherForm.tagName === "FORM") {
+    teacherForm.addEventListener("submit", teacherLogin);
   }
 }
 
 
 /* =========================================================
-   46. CHECK EXISTING SESSION
+   34. GLOBAL FUNCTIONS
 ========================================================= */
 
-async function checkExistingSession() {
+window.openAuthModal = openAuthModal;
+window.closeAuthModal = closeAuthModal;
+
+window.showLoginForm = showLoginForm;
+window.showRegisterForm = showRegisterForm;
+window.showTeacherLoginForm = showTeacherLoginForm;
+
+window.registerStudent = registerStudent;
+window.studentLogin = studentLogin;
+window.teacherLogin = teacherLogin;
+
+window.navigateDashboard = navigateDashboard;
+window.handleLogout = handleLogout;
+
+window.filterStudents = filterStudents;
+window.updateStudentStatus = updateStudentStatus;
+
+window.openCourseForm = openCourseForm;
+window.saveCourse = saveCourse;
+window.deleteCourse = deleteCourse;
+
+window.openClassForm = openClassForm;
+window.saveClass = saveClass;
+window.deleteClass = deleteClass;
+
+window.viewClassStudents = viewClassStudents;
+window.openAddStudentToClass = openAddStudentToClass;
+window.addStudentToClass = addStudentToClass;
+window.removeStudentFromClass = removeStudentFromClass;
+
+window.openScheduleForm = openScheduleForm;
+window.saveSchedule = saveSchedule;
+window.deleteSchedule = deleteSchedule;
+
+window.closeAppModal = closeAppModal;
+
+
+/* =========================================================
+   35. INITIALIZE APPLICATION
+========================================================= */
+
+document.addEventListener("DOMContentLoaded", async () => {
   if (!isConfigured()) {
     console.error("Supabase chưa được cấu hình.");
     return;
   }
 
-  try {
-    const { data, error } =
-      await supabaseClient.auth.getSession();
+  setText("currentYear", new Date().getFullYear());
 
-    if (error) throw error;
+  setupMobileMenu();
+  setupAuthEvents();
 
-    if (!data.session) return;
-
-    const user = data.session.user;
-
-    const { data: profile, error: profileError } =
-      await supabaseClient
-        .from("profiles")
-        .select("id, full_name, email, role, approval_status")
-        .eq("id", user.id)
-        .maybeSingle();
-
-    if (profileError || !profile) return;
-
-    if (profile.approval_status !== "approved") {
-      return;
-    }
-
-    currentProfile = profile;
-
-    if (profile.role === "student") {
-      openModal();
-      await openStudentDashboard(profile);
-
-    } else if (
-      ["teacher", "admin"].includes(profile.role)
-    ) {
-      await openTeacherDashboard(profile);
-    }
-
-  } catch (error) {
-    console.error("Session check:", error);
-  }
-}
+  await checkExistingSession();
+});
 
 
 /* =========================================================
-   47. LOGOUT
+   END OF QUYNH HANZII WORLD APP.JS
 ========================================================= */
-
-async function handleLogout() {
-  if (!supabaseClient) return;
-
-  const { error } = await supabaseClient.auth.signOut();
-
-  if (error) {
-    alert("Không thể đăng xuất. Vui lòng thử lại.");
-    return;
-  }
-
-  currentProfile = null;
-
-  allStudents = [];
-  allCourses = [];
-  allClasses = [];
-  allSchedules = [];
-
-  document.getElementById("adminDashboard")?.remove();
-
-  document.querySelector(".site-header")
-    ?.style.removeProperty("display");
-
-  document.querySelector("body > main")
-    ?.style.removeProperty("display");
-
-  document.querySelector(".site-footer")
-    ?.style.removeProperty("display");
-
-  document.querySelectorAll(".page-glow").forEach(element => {
-    element.style.removeProperty("display");
-  });
-
-  document.body.style.overflow = "";
-
-  if (authPanel) {
-    authPanel.innerHTML = "";
-  }
-
-  openModal();
-  showStudentOptions();
-  showMessage("Bạn đã đăng xuất.");
-}
-
-
-/* =========================================================
-   48. EXPOSE FUNCTIONS FOR HTML BUTTONS
-========================================================= */
-
-window.openModal = openModal;
-window.closeModal = closeModal;
-window.closeModalOutside = closeModalOutside;
-
-window.showStudentOptions = showStudentOptions;
-window.showStudentLogin = showStudentLogin;
-window.showStudentRegister = showStudentRegister;
-window.showTeacherLogin = showTeacherLogin;
-
-window.handleLogout = handleLogout;
-window.resetAuthPanel = resetAuthPanel;
-
-window.navigateDashboard = navigateDashboard;
-window.loadDashboardPage = loadDashboardPage;
-
-window.filterStudents = filterStudents;
-window.loadStudents = loadStudents;
-window.changeStudentStatus = changeStudentStatus;
-
-window.editCourse = editCourse;
-window.deleteCourse = deleteCourse;
-
-window.editClass = editClass;
-window.deleteClass = deleteClass;
-
-window.showScheduleForm = showScheduleForm;
-window.toggleScheduleType = toggleScheduleType;
-window.saveSchedule = saveSchedule;
-window.deleteSchedule = deleteSchedule;
-
-window.showClassStudents = showClassStudents;
-window.addStudentToClass = addStudentToClass;
-window.removeStudentFromClass = removeStudentFromClass;
